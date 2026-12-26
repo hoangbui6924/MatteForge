@@ -4,9 +4,12 @@ use std::{
     collections::HashSet,
     io::{Seek, Write},
     path::Path,
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
-use rayon::prelude::*;
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 use crate::{Engine, Error, ProcessOptions, Processed, Result, pipeline::OutputKind};
@@ -23,28 +26,54 @@ pub struct BatchResult {
 
 /// Process `items` with at most `max_parallel` images in flight. Each in-flight 16 MP image
 /// needs a few hundred MB during postprocessing, so this bound is what keeps RAM flat.
+///
+/// The bound is kept by `max_parallel` plain worker threads, not by a small rayon pool: the
+/// per-image steps (resize, decontamination, compose) use rayon themselves and must run on the
+/// global pool with every core. Inside a `max_parallel`-thread pool they ran on that many
+/// threads only, which made post-processing ~3x slower with one image in flight.
 pub fn process_batch(
     engine: &Engine,
     items: Vec<BatchItem>,
     opts: &ProcessOptions,
     max_parallel: usize,
 ) -> Vec<BatchResult> {
-    let run = || {
-        items
-            .into_par_iter()
-            .map(|item| BatchResult {
-                result: engine.process(&item.bytes, opts),
-                name: item.name,
-            })
-            .collect()
-    };
-    match rayon::ThreadPoolBuilder::new()
-        .num_threads(max_parallel.max(1))
-        .build()
-    {
-        Ok(pool) => pool.install(run),
-        Err(_) => run(),
-    }
+    let n = items.len();
+    // each slot gives its input up when taken (the bytes are freed as soon as it is done)
+    // and receives the result, so results come back in input order
+    let inputs: Vec<Mutex<Option<BatchItem>>> =
+        items.into_iter().map(|i| Mutex::new(Some(i))).collect();
+    let outputs: Vec<Mutex<Option<BatchResult>>> = (0..n).map(|_| Mutex::new(None)).collect();
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..max_parallel.clamp(1, n.max(1)) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= n {
+                        break;
+                    }
+                    let item = lock(&inputs[i]).take().expect("each slot is taken once");
+                    let result = engine.process(&item.bytes, opts);
+                    *lock(&outputs[i]) = Some(BatchResult {
+                        name: item.name,
+                        result,
+                    });
+                }
+            });
+        }
+    });
+    outputs
+        .into_iter()
+        .map(|m| {
+            m.into_inner()
+                .unwrap_or_else(PoisonError::into_inner)
+                .expect("every slot is filled")
+        })
+        .collect()
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Output file name for an input name: `photo.jpg` -> `photo.png` (`photo.mask.png` for masks).
@@ -143,6 +172,48 @@ mod tests {
         );
         assert_eq!(output_name("a.b.webp", OutputKind::Mask), "a.b.mask.png");
         assert_eq!(output_name("", OutputKind::Cutout), "image.png");
+    }
+
+    #[test]
+    fn batch_keeps_input_order_and_reports_each_failure() {
+        // no model file: every image fails, which is enough to check the bookkeeping
+        let engine = Engine::new(crate::EngineConfig {
+            model_path: "missing.onnx".into(),
+            ..Default::default()
+        });
+        let items: Vec<BatchItem> = (0..7)
+            .map(|i| BatchItem {
+                name: format!("{i}.jpg"),
+                bytes: vec![0; 8],
+            })
+            .collect();
+        for jobs in [1, 3, 16] {
+            let out = process_batch(
+                &engine,
+                items_clone(&items),
+                &ProcessOptions::default(),
+                jobs,
+            );
+            let names: Vec<&str> = out.iter().map(|r| r.name.as_str()).collect();
+            assert_eq!(
+                names,
+                [
+                    "0.jpg", "1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg"
+                ]
+            );
+            assert!(out.iter().all(|r| r.result.is_err()));
+        }
+        assert!(process_batch(&engine, Vec::new(), &ProcessOptions::default(), 4).is_empty());
+    }
+
+    fn items_clone(items: &[BatchItem]) -> Vec<BatchItem> {
+        items
+            .iter()
+            .map(|i| BatchItem {
+                name: i.name.clone(),
+                bytes: i.bytes.clone(),
+            })
+            .collect()
     }
 
     #[test]

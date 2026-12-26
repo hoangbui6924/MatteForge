@@ -10,7 +10,7 @@
 #   micro      16 MP stage timings: criterion (Rust) and the same stages in Python
 #   scaling    Rust stages with 1/2/4/8/16 threads; ONNX Runtime intra-op threads
 #   rss        RAM over 200 consecutive images (GPU and CPU)
-#   fulleval   default model on all 2000 DIS-TE images (GPU)
+#   fulleval   GPU default model (FP16) on all 2000 DIS-TE images
 #   examples   example figures with real photos -> report/figures (not committed)
 #
 # Needs: release builds (scripts/wsl.sh build, with and without CPU_ONLY), ~/torch (PyTorch
@@ -95,7 +95,7 @@ step_fidelity() {
   "$PY" tools/py_pipeline.py run "$d/im" "$d/python" --mask --model "$M1024" >/dev/null
   U2NET_HOME="$W/u2net_self" "$PY" tools/run_rembg.py "$d/im" "$d/rembg" --mask --no-arena >/dev/null
   for v in rust_cpu rust_gpu python rembg; do
-    echo "== $v vs PyTorch"; ev "$d/$v" "$d/torch" "$o/${v}_vs_torch.json"
+    echo "== $v vs PyTorch"; ev "$d/$v" "$d/torch" "$o/${v}_vs_torch.json" "$o/${v}_vs_torch_per_image.csv"
     echo "== $v vs GT";      ev "$d/$v" "$d/gt" "$o/${v}_vs_gt.json"
   done
   echo "== PyTorch vs GT"; ev "$d/torch" "$d/gt" "$o/torch_vs_gt.json"
@@ -155,15 +155,17 @@ step_scaling() {
   done
 }
 
-# rss <label> <runner...>: run, sampling the resident memory twice a second
+# rss <label> <runner...>: run, sampling the resident memory of the matteforge process (not
+# the shell wrapping it) twice a second
 rss() {
   local label=$1; shift
   "$@" >"$R/rss_$label.log" 2>&1 &
   local pid=$! t0=$SECONDS
   echo "seconds,rss_mb" >"$R/rss_$label.csv"
   while kill -0 "$pid" 2>/dev/null; do
-    local kb
-    kb=$(awk '/VmRSS/{print $2}' "/proc/$pid/status" 2>/dev/null || true)
+    local mf kb
+    mf=$(pgrep -n -x matteforge || true)
+    kb=$([[ -n "$mf" ]] && awk '/VmRSS/{print $2}' "/proc/$mf/status" 2>/dev/null || true)
     [[ -n "$kb" ]] && echo "$((SECONDS - t0)),$((kb / 1024))" >>"$R/rss_$label.csv"
     sleep 0.5
   done
@@ -172,16 +174,16 @@ rss() {
   sort -t, -k2 -n "$R/rss_$label.csv" | tail -1 | awk -F, '{print "RSS đỉnh: " $2 " MB"}'
 }
 
+# 200 images, 2 at a time; GPU with its default (FP16) model, CPU with the 1024 FP32 model
 step_rss() {
   for s in 1 2 3 4; do pick "rss$s" "DIS-TE$s" 50 100; done
   rm -rf "$W/rss200" && mkdir -p "$W/rss200"
   for s in 1 2 3 4; do cp "$W/sets/rss$s/im/"* "$W/rss200/"; done
   rm -rf "$W/rss_out"
-  rss gpu gpu_run_rss
+  rss gpu gpu run "$W/rss200" "$W/rss_out" --jobs 2 --model "$MFP16" --gpu
   rm -rf "$W/rss_out"
   rss cpu cpu run "$W/rss200" "$W/rss_out" --jobs 2 --model "$M1024"
 }
-gpu_run_rss() { gpu run "$W/rss200" "$W/rss_out" --jobs 2 --model "$M1024" --gpu; }
 
 step_fulleval() {
   local o="$R/fulleval"
@@ -189,7 +191,7 @@ step_fulleval() {
   for s in 1 2 3 4; do
     local out="$W/full/te$s"
     rm -rf "$out"
-    gpu run "$DATA/DIS-TE$s/im" "$out" --mask --jobs 2 --model "$M1024" --gpu --csv "$o/te${s}_times.csv" | tail -1
+    gpu run "$DATA/DIS-TE$s/im" "$out" --mask --jobs 2 --model "$MFP16" --gpu --csv "$o/te${s}_times.csv" | tail -1
     echo "== DIS-TE$s"; ev "$out" "$DATA/DIS-TE$s/gt" "$o/te$s.json" "$o/te${s}_per_image.csv"
   done
 }

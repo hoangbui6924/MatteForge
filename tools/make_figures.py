@@ -270,6 +270,26 @@ if vd.exists():
             body.append([label, f"DIS-TE{s}", m["n"], f"{m['iou']:.4f}", f"{m['mae']:.4f}", f"{m['max_f']:.4f}", fmt(ms)])
     md.append("## Các biến thể mô hình trên DIS-TE1..4 (100 ảnh mỗi tập; GPU trừ bản chính thức)\n")
     table(["Mô hình", "Tập", "Số ảnh", "IoU", "MAE", "maxF", "Suy luận (ms, trung vị)"], body)
+    # the official export ran on 25 images per subset only: compare everything on those images
+    if "official" in data:
+        def per_image(key, s):
+            p = vd / f"{key}_te{s}_per_image.csv"
+            return {r["name"]: r for r in rows(p)} if p.exists() else {}
+
+        body = []
+        for key, label, _ in variants:
+            ious, maes, ms = [], [], []
+            for s in (1, 2, 3, 4):
+                names = per_image("official", s).keys()
+                mine = per_image(key, s)
+                common = [n for n in names if n in mine]
+                ious += [float(mine[n]["iou"]) for n in common]
+                maes += [float(mine[n]["mae"]) for n in common]
+            if ious:
+                body.append([label.replace(" (CPU, 25 ảnh/tập)", ""), len(ious), f"{statistics.mean(ious):.4f}", f"{statistics.mean(maes):.4f}"])
+        md.append(f"## Các biến thể trên cùng {body[0][1]} ảnh mà bản chính thức đã chạy (25 ảnh đầu mỗi tập DIS-TE)\n")
+        table(["Mô hình", "Số ảnh", "IoU", "MAE"], body)
+
     fig, ax = plt.subplots(figsize=(7.2, 3.6))
     keys = [v for v in variants if v[0] in data]
     w = 0.8 / max(1, len(keys))

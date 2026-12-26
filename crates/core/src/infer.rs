@@ -106,9 +106,9 @@ impl Matter {
             .map_err(Error::inference)?
             .with_intra_threads(opts.intra_threads)
             .map_err(Error::inference)?
-            // ONNX Runtime's worker threads otherwise busy-wait after each run and take the
-            // cores the rayon post-processing needs (measured: post-processing ~2.5x slower).
-            // MATTEFORGE_ORT_SPIN=1 restores the default, for comparison.
+            // ONNX Runtime's worker threads otherwise busy-wait for a while after each run,
+            // burning CPU while the server sits idle. No measurable cost to inference or to
+            // post-processing on the test machine; MATTEFORGE_ORT_SPIN=1 restores the default.
             .with_intra_op_spinning(std::env::var("MATTEFORGE_ORT_SPIN").is_ok_and(|v| v == "1"))
             .map_err(Error::inference)?;
 

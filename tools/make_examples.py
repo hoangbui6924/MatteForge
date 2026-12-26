@@ -11,7 +11,17 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
+
+
+def font(size: int = 15):
+    """DejaVu Sans from matplotlib (has Vietnamese glyphs; PIL's default font does not)."""
+    try:
+        import matplotlib
+
+        return ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"), size)
+    except Exception:
+        return ImageFont.load_default(size)
 
 TEXT2 = "#666666"
 
@@ -41,7 +51,7 @@ def grid(rows, labels, out, h=300, pad=8, label_h=26):
     d = ImageDraw.Draw(canvas)
     x = pad
     for c in range(cols):
-        d.text((x + 4, 6), labels[c], fill=TEXT2)
+        d.text((x + 4, 4), labels[c], fill=TEXT2, font=font())
         y = label_h
         for r in rows:
             im = fit(r[c], h)
