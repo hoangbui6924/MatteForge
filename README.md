@@ -11,12 +11,15 @@ Web tách nền ảnh độ phân giải cao và xử lý ảnh hàng loạt. Ph
 matteforge/
 ├── crates/
 │   ├── core/      decode, preprocess, infer, postprocess, pipeline, batch, metrics (+ benches/)
-│   ├── server/    axum: /api/health, /api/remove, /api/mask, /api/batch + giao diện nhúng
-│   └── cli/       matteforge run | eval | info
+│   ├── server/    axum: /api/health, /api/remove, /api/mask, /api/batch + giao diện nhúng; chọn mô hình
+│   └── cli/       matteforge run | eval | info | scaling
 ├── web/           React + Vite (npm run build -> web/dist, được nhúng vào server)
-├── models/        BiRefNet_lite.onnx (không đưa lên git)
-├── tools/         birefnet_torch.py (xuất ONNX, mặt nạ tham chiếu PyTorch), quantize_int8.py
-└── scripts/wsl.sh build / test / serve / demo / compare / export / info / bench trong WSL
+├── models/        *.onnx (không đưa lên git)
+├── tools/         Python: xuất ONNX và mặt nạ tham chiếu (birefnet_torch.py), FP16 (convert_fp16.py),
+│                  bản Python để so sánh (py_pipeline.py, run_rembg.py), biểu đồ và báo cáo
+├── scripts/       wsl.sh (build / test / serve / demo / compare / export / info / bench),
+│                  experiments.sh (mọi phép đo trong báo cáo)
+└── docs/          BAO_CAO.md (báo cáo), results/ (số đo), figures/ (biểu đồ)
 ```
 
 Dữ liệu DIS5K nằm ở `../data/DIS5K` (DIS-TR 3000, DIS-VD 470, DIS-TE1..4 mỗi tập 500 ảnh).
@@ -63,17 +66,22 @@ wsl -d Ubuntu -- bash /mnt/e/PRJ/Rush/matteforge/scripts/wsl.sh bench     # crit
 
 ### GPU (CUDA trong WSL)
 
-`ort` 2.0.0-rc.15 dùng ONNX Runtime 1.31, bản dựng sẵn chỉ có cho **CUDA 13**, nên cần:
+ONNX Runtime 1.31 đi kèm `ort` chỉ có bản CUDA 13 (cần driver NVIDIA ≥ 580). Để chạy trên driver cũ (máy này: 517.48, tối đa CUDA 11.7) mà không phải cập nhật driver, MatteForge có feature `load-dynamic`: tệp thực thi nạp ONNX Runtime lúc chạy từ `ORT_DYLIB_PATH`, và `ort` chấp nhận mọi bản ≥ 1.17. Ta dùng bản chính thức **ONNX Runtime 1.18.1 cho CUDA 11.8** + cuDNN 8.9 (chạy được trên driver ≥ 452 nhờ tương thích trong dòng CUDA 11.x). Cài một lần trong WSL (khoảng 3 GB, ở `~/cuda11`):
 
-1. Driver NVIDIA trên Windows đủ mới cho CUDA 13 (dòng 580 trở lên). Driver 517 hiện tại chỉ chạy được CUDA 11.7: khi đó MatteForge báo `undefined symbol: cuTensorMapEncodeTiled` rồi tự chạy bằng CPU.
-2. Thư viện CUDA 13 + cuDNN 9 trong WSL (đã cài sẵn ở `~/cuda13`, khoảng 2 GB):
+```bash
+mkdir -p ~/cuda11/lib && cd ~/cuda11
+curl -LO https://github.com/microsoft/onnxruntime/releases/download/v1.18.1/onnxruntime-linux-x64-gpu-1.18.1.tgz
+tar xzf onnxruntime-linux-x64-gpu-1.18.1.tgz && cp -a onnxruntime-linux-x64-gpu-1.18.1/lib/*.so* lib/
+python3 -m venv /tmp/dl && /tmp/dl/bin/pip download --no-deps --only-binary=:all: --python-version 3.12 \
+  --platform manylinux2014_x86_64 --platform manylinux1_x86_64 -d wheels \
+  nvidia-cudnn-cu11==8.9.6.50 nvidia-cublas-cu11==11.11.3.6 nvidia-cuda-runtime-cu11==11.8.89 \
+  nvidia-cufft-cu11==10.9.0.58 nvidia-curand-cu11==10.3.0.86 nvidia-cuda-nvrtc-cu11==11.8.89
+for w in wheels/*.whl; do unzip -jo "$w" '*.so*' -d lib; done
+```
 
-   ```bash
-   python3 -m venv ~/cuda13
-   ~/cuda13/bin/pip install nvidia-cuda-runtime nvidia-cublas nvidia-cufft nvidia-curand nvidia-cudnn-cu13
-   ```
+Khi có `~/cuda11/lib/libonnxruntime.so`, `scripts/wsl.sh` tự build bản GPU (`--no-default-features --features cuda,load-dynamic`, thư mục build riêng `~/matteforge-target-gpu`), đặt `ORT_DYLIB_PATH`, `LD_LIBRARY_PATH` và chạy với `--gpu`; `CPU_ONLY=1` để bỏ qua. Nếu GPU không dùng được, chương trình tự chạy bằng CPU. Kiểm tra: `wsl.sh info` phải in `"device": "cuda"`.
 
-Khi có `~/cuda13`, `scripts/wsl.sh` tự build với feature `cuda`, đặt `LD_LIBRARY_PATH` và chạy với `--gpu`; đặt `CPU_ONLY=1` để bỏ qua. Kiểm tra thiết bị đang dùng: `wsl.sh info`.
+Máy có driver ≥ 580 có thể dùng cách cũ: thư viện CUDA 13 + cuDNN 9 ở `~/cuda13` (`pip install nvidia-cuda-runtime nvidia-cublas nvidia-cufft nvidia-curand nvidia-cudnn-cu13`), build với `--features cuda`.
 
 Khi sửa giao diện: chạy server như trên, rồi `cd web; npm run dev` và mở http://localhost:5173 (Vite chuyển `/api` sang cổng 8080).
 
@@ -81,10 +89,12 @@ Khi sửa giao diện: chạy server như trên, rồi `cd web; npm run dev` và
 
 | Method | Đường dẫn | Dữ liệu gửi (multipart) | Trả về |
 |---|---|---|---|
-| GET | `/api/health` | | JSON: mô hình đã nạp chưa, CPU/GPU, kích thước đầu vào |
-| POST | `/api/remove` | `image`, `bg` = `transparent` / `white` / `#rrggbb` | PNG đã tách nền; header `x-matteforge-timings` |
-| POST | `/api/mask` | `image` | PNG mặt nạ đen trắng |
-| POST | `/api/batch` | nhiều `images`, `bg`, `output` = `cutout` / `mask` | file zip (ảnh lỗi ghi vào `loi.txt`) |
+| GET | `/api/health` | | JSON: các mô hình chọn được (`models`), mô hình đang nạp, CPU/GPU, kích thước đầu vào |
+| POST | `/api/remove` | `image`, `bg` = `transparent` / `white` / `#rrggbb`, `model` (tùy chọn) | PNG đã tách nền; header `x-matteforge-timings` |
+| POST | `/api/mask` | `image`, `model` (tùy chọn) | PNG mặt nạ đen trắng |
+| POST | `/api/batch` | nhiều `images`, `bg`, `output` = `cutout` / `mask`, `model` (tùy chọn) | file zip (ảnh lỗi ghi vào `loi.txt`) |
+
+`model` là `quality` (mô hình `--model`, 1024) hoặc `fast` (`--fast-model`, mặc định `models/BiRefNet_lite-512.onnx`, chỉ có khi file tồn tại). Mỗi lúc chỉ một mô hình nằm trong bộ nhớ: đổi mô hình thì bản cũ được giải phóng trước khi nạp bản mới.
 
 Mã lỗi: 400 thiếu/sai tham số, 413 file quá lớn, 422 file không phải ảnh hợp lệ, 503 chưa nạp mô hình.
 

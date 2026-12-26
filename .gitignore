@@ -5,3 +5,5 @@ web/dist
 *.log
 __pycache__/
 *.pyc
+# report build output, DIS5K example figures (licence: no redistribution), cover details
+/report/

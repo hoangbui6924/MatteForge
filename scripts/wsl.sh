@@ -22,6 +22,7 @@ BIN="$CARGO_TARGET_DIR/release"
 DATA="${DATA:-$ROOT/../data/DIS5K}"
 cd "$ROOT"
 WORK="$HOME/matteforge-work"   # not /tmp: it is a tmpfs, wiped whenever WSL shuts down
+MODEL_GIVEN="${MODEL:-}"
 MODEL="${MODEL:-$ROOT/models/BiRefNet_lite.onnx}"
 TORCH_PY="${TORCH_PY:-$HOME/torch/bin/python}"
 
@@ -35,19 +36,37 @@ prepare_demo() {
   done
 }
 
-# GPU: if the CUDA 13 + cuDNN 9 libraries are installed in ~/cuda13 (see README), build with
-# the CUDA execution provider and ask for the GPU. The engine falls back to the CPU on its own
-# when the driver cannot run CUDA 13. Set CPU_ONLY=1 to skip all of this.
+# GPU. Two setups are recognised, in this order (set CPU_ONLY=1 to skip both):
+#  ~/cuda11: ONNX Runtime 1.18.1 (CUDA 11.8 build) + CUDA 11.8 / cuDNN 8 libraries, loaded at
+#            run time (feature load-dynamic). Works on old drivers (>= 452), e.g. 517.
+#  ~/cuda13: the bundled ONNX Runtime with CUDA 13 + cuDNN 9 pip packages. Needs driver >= 580.
+# GPU builds go to their own target directory so switching does not rebuild everything.
+# The engine falls back to the CPU on its own if the GPU cannot be used.
 FEATURES=()
 GPU_ARGS=()
+CUDA11="${CUDA11:-$HOME/cuda11}"
 CUDA_VENV="${CUDA_VENV:-$HOME/cuda13}"
-if [[ -z "${CPU_ONLY:-}" && -d "$CUDA_VENV" ]]; then
+if [[ -z "${CPU_ONLY:-}" && -f "$CUDA11/lib/libonnxruntime.so" ]]; then
+  FEATURES=(--no-default-features --features matteforge-core/cuda,matteforge-core/load-dynamic)
+  GPU_ARGS=(--gpu)
+  export CARGO_TARGET_DIR="$HOME/matteforge-target-gpu"
+  export ORT_DYLIB_PATH="$CUDA11/lib/libonnxruntime.so"
+  export LD_LIBRARY_PATH="$CUDA11/lib:${LD_LIBRARY_PATH:-}"
+elif [[ -z "${CPU_ONLY:-}" && -d "$CUDA_VENV" ]]; then
   FEATURES=(--features matteforge-core/cuda)
   GPU_ARGS=(--gpu)
+  export CARGO_TARGET_DIR="$HOME/matteforge-target-gpu"
   for d in "$CUDA_VENV"/lib/python3*/site-packages/nvidia/*/lib; do
     LD_LIBRARY_PATH="$d:${LD_LIBRARY_PATH:-}"
   done
   export LD_LIBRARY_PATH
+fi
+BIN="$CARGO_TARGET_DIR/release"
+# on the GPU the FP16 export is the default when present (tools/convert_fp16.py): same masks
+# (IoU 0.999 against FP32), half the VRAM, several times faster on a 6 GB laptop GPU
+FP16="$ROOT/models/BiRefNet_lite-fp16.onnx"
+if [[ -z "$MODEL_GIVEN" && ${#GPU_ARGS[@]} -gt 0 && -f "$FP16" ]]; then
+  MODEL="$FP16"
 fi
 
 case "${1:-}" in
