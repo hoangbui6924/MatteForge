@@ -1,12 +1,13 @@
 //! matteforge-server: one binary serving the API and the embedded web UI.
 
+mod models;
 mod routes;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
 use anyhow::Context;
 use clap::Parser;
-use matteforge_core::{Engine, EngineConfig, decode::DecodeLimits};
+use matteforge_core::{EngineConfig, decode::DecodeLimits};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -20,8 +21,20 @@ struct Args {
     port: u16,
 
     /// Path to the BiRefNet ONNX model.
-    #[arg(long, env = "MATTEFORGE_MODEL", default_value = "models/BiRefNet_lite.onnx")]
+    #[arg(
+        long,
+        env = "MATTEFORGE_MODEL",
+        default_value = "models/BiRefNet_lite.onnx"
+    )]
     model: PathBuf,
+
+    /// Faster model offered in the UI as "fast" when the file exists (512 input, ~4x faster).
+    #[arg(
+        long,
+        env = "MATTEFORGE_FAST_MODEL",
+        default_value = "models/BiRefNet_lite-512.onnx"
+    )]
+    fast_model: PathBuf,
 
     /// Square model input size (1024 = full quality, 512 = about 4x faster).
     #[arg(long, env = "MATTEFORGE_SIZE", default_value_t = 1024)]
@@ -63,11 +76,15 @@ struct Args {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ort=warn".into()))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ort=warn".into()),
+        )
         .init();
 
     let args = Args::parse();
-    let jobs = args.jobs.unwrap_or_else(|| (std::thread::available_parallelism().map_or(2, |n| n.get()) / 2).clamp(1, 4));
+    let jobs = args.jobs.unwrap_or_else(|| {
+        (std::thread::available_parallelism().map_or(2, |n| n.get()) / 2).clamp(1, 4)
+    });
 
     let cfg = EngineConfig {
         model_path: args.model.clone(),
@@ -75,22 +92,45 @@ async fn main() -> anyhow::Result<()> {
         prefer_gpu: args.gpu,
         decontaminate: !args.no_decontaminate,
         low_memory: !args.arena,
-        limits: DecodeLimits { max_pixels: args.max_megapixels * 1_000_000, ..Default::default() },
+        limits: DecodeLimits {
+            max_pixels: args.max_megapixels * 1_000_000,
+            ..Default::default()
+        },
         ..Default::default()
     };
+    let mut choices = vec![models::ModelChoice {
+        id: "quality".into(),
+        label: "Chất lượng cao (1024)".into(),
+        path: args.model.clone(),
+    }];
+    if args.fast_model.is_file() && args.fast_model != args.model {
+        choices.push(models::ModelChoice {
+            id: "fast".into(),
+            label: "Nhanh (512)".into(),
+            path: args.fast_model.clone(),
+        });
+    }
+    let models = Arc::new(models::Models::new(cfg, choices));
     // loading takes a few seconds; do it off the async runtime
-    let engine = tokio::task::spawn_blocking(move || Engine::new(cfg)).await?;
+    let m = models.clone();
+    tokio::task::spawn_blocking(move || m.get(None).map(|_| ()))
+        .await?
+        .map_err(anyhow::Error::msg)?;
 
     let state = routes::AppState {
-        engine: Arc::new(engine),
+        models,
         permits: Arc::new(tokio::sync::Semaphore::new(jobs)),
         jobs,
         max_batch_files: args.max_batch_files,
     };
     let app = routes::router(state, args.max_upload_mb << 20, args.max_batch_mb << 20);
 
-    let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse().context("địa chỉ host/port không hợp lệ")?;
-    let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| format!("không mở được cổng {addr}"))?;
+    let addr: SocketAddr = format!("{}:{}", args.host, args.port)
+        .parse()
+        .context("địa chỉ host/port không hợp lệ")?;
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("không mở được cổng {addr}"))?;
     tracing::info!("MatteForge đang chạy: http://{addr}  (xử lý đồng thời {jobs} ảnh)");
 
     axum::serve(listener, app)

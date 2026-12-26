@@ -11,12 +11,14 @@ name = "matteforge-server"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["bundled"]
+bundled = ["matteforge-core/bundled"]
 cuda = ["matteforge-core/cuda"]
 directml = ["matteforge-core/directml"]
+load-dynamic = ["matteforge-core/load-dynamic"]
 
 [dependencies]
-matteforge-core = { path = "../core" }
+matteforge-core = { path = "../core", default-features = false }
 anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }
 clap = { version = "4.6", features = ["derive", "env"] }

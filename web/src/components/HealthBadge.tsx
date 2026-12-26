@@ -25,7 +25,7 @@ export function HealthBadge() {
   const Icon = data.device === "cpu" ? Cpu : MonitorCog;
   return (
     <span
-      title={`${data.model_path} · đầu vào ${data.input_size}px · xử lý đồng thời ${data.jobs} ảnh`}
+      title={`${data.models?.find((m) => m.id === data.model)?.label ?? data.model_path} · ${data.model_path} · đầu vào ${data.input_size}px · xử lý đồng thời ${data.jobs} ảnh`}
       className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1 text-sm text-success"
     >
       <Icon className="size-4" /> {data.device ? DEVICE_LABEL[data.device] : "?"} · v{data.version}

@@ -6,11 +6,13 @@ import { CompareSlider } from "@/components/CompareSlider";
 import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
 import { useModelReady } from "@/components/HealthBadge";
+import { ModelPicker, useModelChoice } from "@/components/ModelPicker";
 import { TRANSPARENT, flattenOnColor, type Background } from "@/lib/background";
 import { saveBlob } from "@/lib/download";
 
 export function SinglePage() {
   const { ready, error: modelError } = useModelReady();
+  const [model, setModel] = useModelChoice();
   const [file, setFile] = useState<File | null>(null);
   const [original, setOriginal] = useState<string | null>(null);
   const [result, setResult] = useState<(ImageResult & { url: string }) | null>(null);
@@ -23,7 +25,7 @@ export function SinglePage() {
   useEffect(() => () => void (original && URL.revokeObjectURL(original)), [original]);
   useEffect(() => () => void (result && URL.revokeObjectURL(result.url)), [result]);
 
-  async function start(f: File) {
+  async function start(f: File, withModel = model) {
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -34,7 +36,7 @@ export function SinglePage() {
     setBusy("Đang tách nền");
     try {
       // always ask for a transparent cutout: the background color is then only a preview
-      const r = await removeBackground(f, "transparent", ctrl.signal);
+      const r = await removeBackground(f, "transparent", withModel, ctrl.signal);
       setResult({ ...r, url: URL.createObjectURL(r.blob) });
     } catch (e) {
       if (!ctrl.signal.aborted) setError((e as Error).message);
@@ -54,7 +56,7 @@ export function SinglePage() {
     setBusy("Đang tạo mặt nạ");
     setError(null);
     try {
-      const m = await getMask(file);
+      const m = await getMask(file, model);
       saveBlob(m.blob, m.filename);
     } catch (e) {
       setError((e as Error).message);
@@ -83,7 +85,17 @@ export function SinglePage() {
       {file && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <BackgroundPicker value={bg} onChange={setBg} />
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <BackgroundPicker value={bg} onChange={setBg} />
+              <ModelPicker
+                value={model}
+                disabled={!!busy}
+                onChange={(id) => {
+                  setModel(id);
+                  if (file) void start(file, id); // show the same photo with the other model
+                }}
+              />
+            </div>
             <div className="flex gap-2">
               <button type="button" onClick={reset} className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:border-primary/60">
                 <RotateCcw className="size-4" /> Ảnh khác

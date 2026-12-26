@@ -1,0 +1,56 @@
+import { useQuery } from "@tanstack/react-query";
+import clsx from "clsx";
+import { Gauge, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { getHealth, type Device } from "@/api";
+
+const KEY = "matteforge.model";
+
+/** Model chosen by the user (kept across tabs and reloads), falling back to the server default. */
+export function useModelChoice(): [string | undefined, (id: string) => void] {
+  const { data } = useQuery({ queryKey: ["health"], queryFn: getHealth, refetchInterval: 10_000 });
+  const [stored, setStored] = useState<string | null>(() => localStorage.getItem(KEY));
+  const ids = data?.models?.map((m) => m.id) ?? [];
+  const value = stored && ids.includes(stored) ? stored : ids[0];
+  const set = (id: string) => {
+    localStorage.setItem(KEY, id);
+    setStored(id);
+  };
+  return [value, set];
+}
+
+/** Rough seconds per image, for progress hints (measured on the test machine, see docs/). */
+export function secondsPerImage(device: Device | null | undefined, model: string | undefined): number {
+  const gpu = device === "cuda" || device === "directml";
+  if (model === "fast") return gpu ? 0.5 : 2;
+  return gpu ? 1.2 : 8;
+}
+
+export function ModelPicker({ value, onChange, disabled }: { value?: string; onChange: (id: string) => void; disabled?: boolean }) {
+  const { data } = useQuery({ queryKey: ["health"], queryFn: getHealth, refetchInterval: 10_000 });
+  const models = data?.models ?? [];
+  if (models.length < 2) return null;
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="font-medium text-fg-muted">Mô hình:</span>
+      {models.map((m) => {
+        const Icon = m.id === "fast" ? Gauge : Sparkles;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(m.id)}
+            title={m.id === "fast" ? "Đầu vào 512 px: nhanh hơn khoảng 4 lần, viền kém chi tiết hơn" : "Đầu vào 1024 px: giữ chi tiết sợi tóc, viền mảnh"}
+            className={clsx(
+              "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 transition disabled:opacity-50",
+              value === m.id ? "border-primary bg-primary-soft text-primary-strong" : "border-border bg-surface hover:border-primary/60",
+            )}
+          >
+            <Icon className="size-4" /> {m.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

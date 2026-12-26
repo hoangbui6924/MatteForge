@@ -5,6 +5,8 @@ import { runBatch, type BatchSummary } from "@/api";
 import { BackgroundPicker } from "@/components/BackgroundPicker";
 import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
+import { useModelReady } from "@/components/HealthBadge";
+import { ModelPicker, secondsPerImage, useModelChoice } from "@/components/ModelPicker";
 import { TRANSPARENT, toParam, type Background } from "@/lib/background";
 import { formatBytes, saveBlob } from "@/lib/download";
 
@@ -15,6 +17,9 @@ export function BatchPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<BatchSummary | null>(null);
+  const [uploaded, setUploaded] = useState(0);
+  const [model, setModel] = useModelChoice();
+  const { device } = useModelReady();
 
   const add = (more: File[]) => {
     const seen = new Set(files.map((f) => `${f.name}:${f.size}`));
@@ -26,8 +31,9 @@ export function BatchPage() {
     setBusy(true);
     setError(null);
     setSummary(null);
+    setUploaded(0);
     try {
-      const r = await runBatch(files, toParam(bg), output);
+      const r = await runBatch(files, toParam(bg), output, model, setUploaded);
       saveBlob(r.blob, "matteforge.zip");
       setSummary(r.summary);
     } catch (e) {
@@ -47,6 +53,7 @@ export function BatchPage() {
         <>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <BackgroundPicker value={bg} onChange={setBg} />
+            <ModelPicker value={model} onChange={setModel} disabled={busy} />
             <div className="flex items-center gap-2 text-sm">
               <span className="font-medium text-fg-muted">Xuất:</span>
               {(["cutout", "mask"] as const).map((o) => (
@@ -98,9 +105,20 @@ export function BatchPage() {
             >
               <FileArchive className="size-5" /> Xử lý {files.length} ảnh và tải file zip
             </button>
-            {busy && <Elapsed label="Đang xử lý" />}
+            {busy && <Elapsed label={uploaded < 1 ? "Đang tải ảnh lên" : "Đang xử lý"} />}
           </div>
-          {busy && <p className="text-sm text-fg-muted">Trên CPU mỗi ảnh mất khoảng 10–30 giây; giữ nguyên trang này cho tới khi file zip được tải về.</p>}
+          {busy && (
+            <div className="space-y-1.5">
+              <div className="h-2 overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={Math.round(uploaded * 100)}>
+                <div className={clsx("h-full rounded-full bg-primary transition-all", uploaded >= 1 && "animate-pulse")} style={{ width: `${Math.round(uploaded * 100)}%` }} />
+              </div>
+              <p className="text-sm text-fg-muted">
+                {uploaded < 1
+                  ? `Đã tải lên ${Math.round(uploaded * 100)}%`
+                  : `Máy chủ đang xử lý ${files.length} ảnh, ước tính khoảng ${Math.max(1, Math.round((files.length * secondsPerImage(device, model)) / 60))} phút trên ${device === "cpu" ? "CPU" : "GPU"}. Giữ nguyên trang này cho tới khi file zip được tải về.`}
+              </p>
+            </div>
+          )}
           {error && <p className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>}
           {summary && (
             <p className={clsx("rounded-lg px-4 py-3 text-sm", summary.failed ? "bg-warning-soft text-warning" : "bg-success-soft text-success")}>
