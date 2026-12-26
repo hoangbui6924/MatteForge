@@ -1,0 +1,36 @@
+{
+  "images": 16,
+  "megapixels": 101.86119400000001,
+  "runs": [
+    {
+      "images_per_s": 0.6876966797057646,
+      "seconds": 23.266071325,
+      "speedup": 1.0,
+      "threads": 1
+    },
+    {
+      "images_per_s": 1.1912981804592206,
+      "seconds": 13.430726465,
+      "speedup": 1.7323017772441842,
+      "threads": 2
+    },
+    {
+      "images_per_s": 1.961907578183385,
+      "seconds": 8.155328099,
+      "speedup": 2.8528676029420406,
+      "threads": 4
+    },
+    {
+      "images_per_s": 2.2809572467331476,
+      "seconds": 7.014598815,
+      "speedup": 3.316807124485565,
+      "threads": 8
+    },
+    {
+      "images_per_s": 2.08271971474925,
+      "seconds": 7.68226271,
+      "speedup": 3.0285440895837317,
+      "threads": 16
+    }
+  ]
+}

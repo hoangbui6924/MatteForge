@@ -1,0 +1,8 @@
+{
+  "resize_to_1024": 59.32543450035155,
+  "preprocess_tensor": 84.67481749994477,
+  "upscale_mask": 61.896829000033904,
+  "compose_rgba": 95.06699350004055,
+  "compose_over_white": 275.00977250019787,
+  "decontaminate": 11488.577630998407
+}

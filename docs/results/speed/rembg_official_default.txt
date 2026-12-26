@@ -1,0 +1,4 @@
+rembg 2.0.98, session "birefnet-general-lite", default options (official ONNX export
+BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx, CPU memory arena on), 20 DIS-VD images:
+  image 1 (1#Accessories#1#Bag#3811492306_4ae60c73b6_o.jpg): 26823 ms
+  image 2: process killed by the kernel (out of memory, WSL 7.6 GB RAM)

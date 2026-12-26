@@ -1,0 +1,6 @@
+16MP/resize_to_1024     time:   [7.5596 ms 7.6558 ms 7.8964 ms]
+16MP/preprocess_tensor  time:   [9.4499 ms 9.5160 ms 9.5992 ms]
+16MP/upscale_mask       time:   [6.5708 ms 6.7933 ms 7.0850 ms]
+16MP/compose_rgba       time:   [14.314 ms 14.413 ms 14.495 ms]
+16MP/compose_over_white time:   [12.908 ms 13.273 ms 13.486 ms]
+16MP/decontaminate      time:   [1.3853 s 1.3902 s 1.3963 s]

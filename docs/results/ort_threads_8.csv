@@ -1,0 +1,6 @@
+name,width,height,decode_ms,preprocess_ms,infer_ms,postprocess_ms,encode_ms,total_ms
+1#Accessories#1#Bag#3811492306_4ae60c73b6_o.jpg,2592,3872,36.4,14.1,4776.6,8.3,5.1,4840.5
+1#Accessories#1#Bag#6815402415_e01c1a41e6_o.jpg,3264,2176,22.4,7.9,4721.1,6.3,4.0,4761.7
+1#Accessories#1#Bag#8567416130_6dba65c649_o.jpg,2816,2112,16.6,7.0,4866.6,5.8,2.9,4899.0
+1#Accessories#2#Clothes#59929516_35b0015d09_o.jpg,1704,2272,13.9,5.8,4756.6,4.4,2.3,4783.1
+1#Accessories#3#Eyeglasses#17289403611_8977c33e8a_o.jpg,4795,2790,36.7,10.1,4804.7,10.0,6.2,4867.8

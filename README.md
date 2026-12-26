@@ -44,6 +44,12 @@ curl -L -o models/BiRefNet_lite-official.onnx \
   https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx
 ```
 
+Bản FP16 cho GPU (cùng chất lượng, nửa bộ nhớ, nhanh hơn khoảng 6 lần trên GPU 6 GB); `wsl.sh` tự dùng bản này khi chạy GPU nếu file tồn tại:
+
+```bash
+~/pybench/bin/python tools/convert_fp16.py models/BiRefNet_lite.onnx models/BiRefNet_lite-fp16.onnx
+```
+
 Mô hình có đầu vào cố định; server tự đọc kích thước (1024 hoặc 512) từ file. Đổi mô hình: `--model <file>` hoặc biến `MODEL=...` cho `wsl.sh`.
 
 ## Chạy trên máy này (Windows + WSL)
@@ -98,37 +104,61 @@ Khi sửa giao diện: chạy server như trên, rồi `cd web; npm run dev` và
 
 Mã lỗi: 400 thiếu/sai tham số, 413 file quá lớn, 422 file không phải ảnh hợp lệ, 503 chưa nạp mô hình.
 
-## Số đo (CPU Ryzen 7 5800H 8 nhân, WSL 7,6 GB RAM, 10 ảnh đầu DIS-VD)
+## Số đo
 
-### Suy luận và chất lượng
+Máy đo: Ryzen 7 5800H (8 nhân/16 luồng), RTX 3060 Laptop 6 GB (driver 517.48), WSL 2 với 7,4 GB RAM. Chi tiết, biểu đồ và cách đo: [docs/BAO_CAO.md](docs/BAO_CAO.md) (Chương 4) và [docs/results/summary.md](docs/results/summary.md); chạy lại mọi phép đo bằng `bash scripts/experiments.sh all` trong WSL.
 
-| Mô hình | Thời gian/ảnh (trung vị) | RAM đỉnh | IoU / MAE so với nhãn DIS5K |
-|---|---|---|---|
-| ONNX chính thức, 1024² | 15,2 s | 6,9 GB | 0,809 / 0,072 |
-| **Tự xuất (GridSample), 1024², mặc định** | **6,0 s** | **2,95 GB** | **0,810 / 0,071** |
-| Tự xuất, 512² | 1,5 s | 1,2 GB | 0,593 / 0,098 |
-| PyTorch gốc (CPU, tham chiếu) | khoảng 11 s | | 0,808 / 0,073 |
+### Chất lượng
 
-Pipeline Rust so với PyTorch gốc trên cùng ảnh (KPI "sát bản PyTorch"): **IoU 0,996, MAE 0,0018** với mô hình mặc định (0,995 / 0,0017 với file chính thức). Bản 512² nhanh gấp 4 lần nhưng mất nhiều chất lượng, chỉ hợp để xem trước.
-
-### Các bước Rust (criterion, ảnh 16 MP)
-
-| Bước | Thời gian |
+| Phép đo | Kết quả |
 |---|---|
-| Khử viền màu (blur fusion) | 6,5 s → 1,56 s sau tối ưu (bỏ phép làm mờ thừa, cộng dồn trượt, chia dải cột song song) |
-| Phóng mặt nạ / ghép RGBA / ghép nền trắng | 26 ms / 58 ms / 43 ms |
+| Rust so với PyTorch gốc (30 ảnh DIS-VD) | IoU 0,990 (trung vị 0,996), MAE 0,0027; so với nhãn Rust 0,790 / PyTorch 0,787 |
+| Toàn bộ DIS-TE1..4 (2.000 ảnh, GPU FP16) | IoU 0,912; maxF 0,966 / 0,967 / 0,961 / 0,934 |
+| Bản tự xuất so với bản ONNX chính thức (cùng 99 ảnh) | IoU 0,9277 / 0,9281: như nhau |
+| FP16 so với FP32 (400 ảnh) | IoU 0,9157 / 0,9160: như nhau |
+| Mô hình 512 (400 ảnh) | IoU 0,758: chỉ để xem trước |
+
+### Tốc độ (20 ảnh DIS-VD trung bình 5 MP, trung vị mỗi ảnh, tách nền + khử viền + PNG)
+
+| Cách chạy | Thời gian |
+|---|---|
+| Python (Pillow + NumPy + onnxruntime), CPU | 9,13 s |
+| rembg 2.0, cùng mô hình, không khử viền, CPU | 5,41 s |
+| **Rust, CPU** | **5,39 s** |
+| Rust, GPU FP32 | 2,49 s |
+| **Rust, GPU FP16 (mặc định khi có GPU)** | **0,88 s** |
+| Rust, GPU, mô hình 512 | 0,62 s |
+
+Từng bước trên ảnh 16 MP, Rust so với Pillow/NumPy: thu nhỏ 7,7 ms / 59 ms, phóng mặt nạ 6,8 / 62 ms, ghép RGBA 14 / 95 ms, ghép nền trắng 13 / 275 ms, khử viền màu 1,39 s / 11,5 s (nhanh hơn 6,6 - 20,7 lần).
+
+### Số luồng và bộ nhớ
+
+- Các bước Rust: tăng tốc 1,73 / 2,85 / 3,32 / 3,03 lần với 2 / 4 / 8 / 16 luồng (giới hạn bởi băng thông RAM); suy luận ONNX Runtime trên CPU tương tự (2,9 lần với 8 luồng).
+- 200 ảnh liên tiếp, 2 ảnh đồng thời: RSS đỉnh 3,7 GB (CPU) và 5,4 GB (GPU), không tăng theo thời gian.
 
 ### Đã thử, không dùng
 
 | Cách | Kết quả |
 |---|---|
-| INT8 (lượng tử hóa động MatMul, `tools/quantize_int8.py`) | không nhanh hơn: profiling cho thấy 2/3 thời gian nằm ở deformable conv của decoder, MatMul chỉ khoảng 8% |
-| DirectML trên RTX 3060 6 GB | hết VRAM ở 1024² (bản ONNX chính thức FP32); Rust lại chạy trong WSL nên không dùng DirectML được |
-| CUDA trong WSL | đã cài sẵn thư viện; cần driver NVIDIA ≥ 580 (máy đang là 517) |
+| INT8 (lượng tử hóa động MatMul, `tools/quantize_int8.py`) | không nhanh hơn: 2/3 thời gian nằm ở deformable conv của decoder, MatMul chỉ khoảng 8% |
+| ONNX chính thức trên GPU 6 GB | hết bộ nhớ GPU (khối 822 MB trong chuỗi thay deform conv) |
+| DirectML | Rust chạy trong WSL nên không dùng được; CUDA qua `load-dynamic` thay thế |
+| Tắt busy-wait của luồng ONNX Runtime | không đổi tốc độ; vẫn tắt để máy chủ không tốn CPU khi rảnh |
+
+## Báo cáo
+
+`docs/BAO_CAO.md` là nguồn của báo cáo; xuất Word bằng:
+
+```bash
+python tools/make_figures.py && python tools/make_diagrams.py
+python tools/build_report.py docs/BAO_CAO.md report/BAO_CAO.docx --figures report/figures --meta report/meta.txt
+```
+
+`report/` không đưa lên git: hình có ảnh DIS5K (giấy phép không cho phân phối lại, kể cả ảnh đã xử lý) do `scripts/experiments.sh examples` tạo, ảnh chụp giao diện, và `report/meta.txt` (thông tin trang bìa, ghi đè phần đầu của BAO_CAO.md).
 
 ## Việc tiếp theo
 
-1. Chất lượng: chạy `wsl.sh compare` trên nhiều ảnh hơn (cả DIS-TE1..4) để có số liệu đủ tin cậy cho báo cáo.
-2. Tốc độ: GPU qua CUDA khi cập nhật driver; thử FP16 cho GPU; cho phép chọn mô hình 512 (nhanh) / 1024 (chất lượng) trên giao diện.
-3. Benchmark so với PIL/rembg; đo RAM khi xử lý 200 ảnh liên tiếp.
-4. `cargo audit`, `cargo deny`; CI.
+1. Chạy theo ô (tiling) cho ảnh rất lớn để giữ chi tiết mảnh.
+2. Khử viền màu chỉ trên dải viền của mặt nạ (hiện chiếm phần lớn thời gian khi chạy GPU).
+3. Đánh giá trên ảnh chân dung (P3M-10k).
+4. Mở rộng: thư viện Python bằng PyO3, đọc ảnh RAW.
