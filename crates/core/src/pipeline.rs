@@ -1,0 +1,271 @@
+//! The whole flow for one image, plus the engine state shared by the server and the CLI.
+
+use std::{path::PathBuf, str::FromStr, time::Instant};
+
+use image::{DynamicImage, GrayImage, ImageEncoder, RgbImage, codecs::png};
+use serde::Serialize;
+
+use crate::{
+    Error, Result,
+    decode::{DecodeLimits, decode},
+    infer::{Device, Matter, MatterOptions},
+    postprocess::{compose_over, compose_rgba, estimate_foreground, refine_alpha, upscale_alpha},
+    preprocess::preprocess,
+};
+
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    pub model_path: PathBuf,
+    /// Square model input size; BiRefNet was trained at 1024. Ignored when the ONNX file has a
+    /// fixed input size (the official BiRefNet exports do): the model's own size wins.
+    pub input_size: u32,
+    pub prefer_gpu: bool,
+    /// ONNX Runtime intra-op threads; 0 lets ONNX Runtime decide.
+    pub intra_threads: usize,
+    /// Trade a little speed for about 1 GB less RAM (see [`MatterOptions::low_memory`]).
+    pub low_memory: bool,
+    pub limits: DecodeLimits,
+    /// Run color decontamination on the edge band (slower, cleaner edges).
+    pub decontaminate: bool,
+    /// Alpha snapping thresholds for [`refine_alpha`].
+    pub alpha_low: u8,
+    pub alpha_high: u8,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            model_path: PathBuf::from("models/BiRefNet_lite.onnx"),
+            input_size: 1024,
+            prefer_gpu: false,
+            intra_threads: 0,
+            low_memory: true,
+            limits: DecodeLimits::default(),
+            decontaminate: true,
+            alpha_low: 8,
+            alpha_high: 247,
+        }
+    }
+}
+
+/// What the client wants behind the subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Background {
+    #[default]
+    Transparent,
+    Color([u8; 3]),
+}
+
+impl FromStr for Background {
+    type Err = Error;
+
+    /// Accepts `transparent`, `white`, `black`, `#rrggbb` or `rrggbb`.
+    fn from_str(s: &str) -> Result<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        match s.as_str() {
+            "" | "transparent" | "none" => return Ok(Self::Transparent),
+            "white" => return Ok(Self::Color([255, 255, 255])),
+            "black" => return Ok(Self::Color([0, 0, 0])),
+            _ => {}
+        }
+        let hex = s.strip_prefix('#').unwrap_or(&s);
+        let bad = || Error::Image(format!("màu nền không hợp lệ: {s} (dùng transparent hoặc #rrggbb)"));
+        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(bad());
+        }
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad());
+        Ok(Self::Color([byte(0)?, byte(2)?, byte(4)?]))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutputKind {
+    /// The subject cut out (RGBA, or RGB on the chosen color).
+    #[default]
+    Cutout,
+    /// The black/white alpha mask only.
+    Mask,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProcessOptions {
+    pub background: Background,
+    pub output: OutputKind,
+}
+
+/// Milliseconds spent in each step, reported to the UI and used by benchmarks.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct Timings {
+    pub decode_ms: f64,
+    pub preprocess_ms: f64,
+    pub infer_ms: f64,
+    pub postprocess_ms: f64,
+    pub encode_ms: f64,
+    pub total_ms: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Processed {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub timings: Timings,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EngineStatus {
+    pub model_loaded: bool,
+    pub device: Option<Device>,
+    pub model_path: String,
+    pub input_size: u32,
+    pub decontaminate: bool,
+    pub error: Option<String>,
+}
+
+pub struct Engine {
+    cfg: EngineConfig,
+    matter: std::result::Result<Matter, String>,
+    /// Size actually fed to the model.
+    input_size: u32,
+}
+
+impl Engine {
+    /// Never fails: if the model cannot be loaded the engine still starts (so the web UI can
+    /// say what is wrong) and every request returns [`Error::ModelUnavailable`].
+    pub fn new(cfg: EngineConfig) -> Self {
+        let opts = MatterOptions { prefer_gpu: cfg.prefer_gpu, intra_threads: cfg.intra_threads, low_memory: cfg.low_memory };
+        let matter = Matter::load(&cfg.model_path, opts).map_err(|e| e.to_string());
+        let mut input_size = cfg.input_size;
+        match &matter {
+            Ok(m) => {
+                if let Some((h, w)) = m.fixed_input() {
+                    if h != w {
+                        tracing::warn!("mô hình nhận ảnh {w}x{h} không vuông; dùng cạnh {h}");
+                    }
+                    if h != cfg.input_size {
+                        tracing::warn!("mô hình có kích thước đầu vào cố định {h}, bỏ qua giá trị {}", cfg.input_size);
+                    }
+                    input_size = h;
+                }
+                tracing::info!(model = %cfg.model_path.display(), device = ?m.device(), input_size, "đã nạp mô hình");
+            }
+            Err(e) => tracing::error!("{e}"),
+        }
+        Self { cfg, matter, input_size }
+    }
+
+    pub fn config(&self) -> &EngineConfig {
+        &self.cfg
+    }
+
+    pub fn status(&self) -> EngineStatus {
+        EngineStatus {
+            model_loaded: self.matter.is_ok(),
+            device: self.matter.as_ref().ok().map(Matter::device),
+            model_path: self.cfg.model_path.display().to_string(),
+            input_size: self.input_size,
+            decontaminate: self.cfg.decontaminate,
+            error: self.matter.as_ref().err().cloned(),
+        }
+    }
+
+    fn matter(&self) -> Result<&Matter> {
+        self.matter.as_ref().map_err(|e| Error::ModelUnavailable(e.clone()))
+    }
+
+    /// Full-resolution alpha matte for an already decoded image.
+    pub fn alpha(&self, img: &RgbImage, t: &mut Timings) -> Result<GrayImage> {
+        let matter = self.matter()?;
+
+        let start = Instant::now();
+        let input = preprocess(img, self.input_size)?;
+        t.preprocess_ms = ms(start);
+
+        let start = Instant::now();
+        let small = matter.predict(&input)?;
+        t.infer_ms = ms(start);
+
+        let start = Instant::now();
+        let mut alpha = upscale_alpha(&small, img.width(), img.height())?;
+        refine_alpha(&mut alpha, self.cfg.alpha_low, self.cfg.alpha_high);
+        t.postprocess_ms = ms(start);
+        Ok(alpha)
+    }
+
+    /// Bytes of an uploaded image in, PNG out.
+    pub fn process(&self, bytes: &[u8], opts: &ProcessOptions) -> Result<Processed> {
+        let all = Instant::now();
+        let mut t = Timings::default();
+
+        let start = Instant::now();
+        let img = decode(bytes, &self.cfg.limits)?;
+        t.decode_ms = ms(start);
+
+        let alpha = self.alpha(&img, &mut t)?;
+
+        let start = Instant::now();
+        let out: DynamicImage = match opts.output {
+            OutputKind::Mask => DynamicImage::ImageLuma8(alpha),
+            OutputKind::Cutout => {
+                let fg = if self.cfg.decontaminate {
+                    // radii scale with image size so results look alike at any resolution
+                    let side = img.width().max(img.height()) as usize;
+                    estimate_foreground(&img, &alpha, (side / 40).max(8), (side / 600).max(2))
+                } else {
+                    img
+                };
+                match opts.background {
+                    Background::Transparent => DynamicImage::ImageRgba8(compose_rgba(&fg, &alpha)),
+                    Background::Color(c) => DynamicImage::ImageRgb8(compose_over(&fg, &alpha, c)),
+                }
+            }
+        };
+        t.postprocess_ms += ms(start);
+
+        let start = Instant::now();
+        let png = encode_png(&out)?;
+        t.encode_ms = ms(start);
+        t.total_ms = ms(all);
+
+        Ok(Processed { png, width: out.width(), height: out.height(), timings: t })
+    }
+}
+
+/// Fast PNG settings: outputs are large and the zlib level barely changes their size.
+pub fn encode_png(img: &DynamicImage) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    png::PngEncoder::new_with_quality(&mut buf, png::CompressionType::Fast, png::FilterType::Adaptive)
+        .write_image(img.as_bytes(), img.width(), img.height(), img.color().into())
+        .map_err(Error::image)?;
+    Ok(buf)
+}
+
+fn ms(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_backgrounds() {
+        assert_eq!("transparent".parse::<Background>().unwrap(), Background::Transparent);
+        assert_eq!("".parse::<Background>().unwrap(), Background::Transparent);
+        assert_eq!("WHITE".parse::<Background>().unwrap(), Background::Color([255, 255, 255]));
+        assert_eq!("#1e90ff".parse::<Background>().unwrap(), Background::Color([0x1e, 0x90, 0xff]));
+        assert_eq!("00ff00".parse::<Background>().unwrap(), Background::Color([0, 255, 0]));
+        assert!("#12345".parse::<Background>().is_err());
+        assert!("#gggggg".parse::<Background>().is_err());
+    }
+
+    #[test]
+    fn engine_without_model_reports_status() {
+        let engine = Engine::new(EngineConfig { model_path: "nope.onnx".into(), ..Default::default() });
+        let st = engine.status();
+        assert!(!st.model_loaded && st.error.is_some());
+        let err = engine.process(b"x", &ProcessOptions::default()).err().unwrap();
+        // decoding happens first, so garbage input is reported as a decode error
+        assert!(matches!(err, Error::Decode(_)));
+    }
+}

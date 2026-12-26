@@ -1,0 +1,11 @@
+# install torch/torchvision first from https://download.pytorch.org/whl/cpu
+transformers
+timm
+kornia
+einops
+huggingface_hub
+safetensors
+onnx
+onnxruntime
+pillow
+numpy

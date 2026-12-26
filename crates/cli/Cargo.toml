@@ -1,0 +1,25 @@
+[package]
+name = "matteforge-cli"
+description = "Batch background removal and mask evaluation from the command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "matteforge"
+path = "src/main.rs"
+
+[features]
+default = []
+cuda = ["matteforge-core/cuda"]
+directml = ["matteforge-core/directml"]
+
+[dependencies]
+matteforge-core = { path = "../core" }
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+rayon = "1.12"
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

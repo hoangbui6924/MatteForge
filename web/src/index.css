@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Same palette as the ANPR UI */
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  --color-bg: #f5f7f8;
+  --color-surface: #ffffff;
+  --color-muted: #f2f5f7;
+  --color-border: #dfe4e8;
+  --color-fg: #1e293b;
+  --color-fg-muted: #64748b;
+  --color-navy: #123f57;
+  --color-primary: #0788b8;
+  --color-primary-strong: #036e99;
+  --color-primary-soft: #e8f5fa;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fcebec;
+  --color-success: #137b3b;
+  --color-success-soft: #e9f5ec;
+  --color-warning: #b86216;
+  --color-warning-soft: #fff2e5;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-bg text-fg font-sans antialiased;
+}
+
+/* shown behind transparent cutouts */
+.checkerboard {
+  background-color: #fff;
+  background-image: conic-gradient(#e2e8f0 25%, transparent 0 50%, #e2e8f0 0 75%, transparent 0);
+  background-size: 20px 20px;
+}
