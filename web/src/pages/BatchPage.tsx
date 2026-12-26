@@ -6,7 +6,7 @@ import { BackgroundPicker } from "@/components/BackgroundPicker";
 import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
 import { useModelReady } from "@/components/HealthBadge";
-import { ModelPicker, secondsPerImage, useModelChoice } from "@/components/ModelPicker";
+import { formatEstimate, ModelPicker, secondsPerImage, useModelChoice } from "@/components/ModelPicker";
 import { TRANSPARENT, toParam, type Background } from "@/lib/background";
 import { formatBytes, saveBlob } from "@/lib/download";
 
@@ -115,7 +115,7 @@ export function BatchPage() {
               <p className="text-sm text-fg-muted">
                 {uploaded < 1
                   ? `Đã tải lên ${Math.round(uploaded * 100)}%`
-                  : `Máy chủ đang xử lý ${files.length} ảnh, ước tính khoảng ${Math.max(1, Math.round((files.length * secondsPerImage(device, model)) / 60))} phút trên ${device === "cpu" ? "CPU" : "GPU"}. Giữ nguyên trang này cho tới khi file zip được tải về.`}
+                  : `Máy chủ đang xử lý ${files.length} ảnh, ước tính ${formatEstimate(files.length * secondsPerImage(device, model))} trên ${device === "cpu" ? "CPU" : "GPU"}. Giữ nguyên trang này cho tới khi file zip được tải về.`}
               </p>
             </div>
           )}

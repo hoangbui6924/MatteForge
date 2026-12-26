@@ -56,10 +56,7 @@ impl Matter {
                 path.display()
             )));
         }
-        let env = ort::init()
-            .with_name("matteforge")
-            .build()
-            .map_err(Error::inference)?;
+        let env = environment()?;
 
         let mut picked = None;
         if opts.prefer_gpu {
@@ -210,6 +207,25 @@ fn cuda_options(spec: &str) -> ort::ep::CUDA {
     }
     // otherwise ONNX Runtime's own default: exhaustive search, once per input shape
     cuda
+}
+
+/// The process-wide ONNX Runtime environment. `ort` allows one per process, ever: a second
+/// `build()` fails even after the first environment was dropped, so it is created once and
+/// shared by every model loaded later (the server swaps models at run time).
+fn environment() -> Result<Environment> {
+    static ENV: Mutex<Option<Environment>> = Mutex::new(None);
+    let mut env = ENV
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(e) = env.as_ref() {
+        return Ok(e.clone());
+    }
+    let e = ort::init()
+        .with_name("matteforge")
+        .build()
+        .map_err(Error::inference)?;
+    *env = Some(e.clone());
+    Ok(e)
 }
 
 fn fixed_spatial_size(session: &Session) -> Option<(u32, u32)> {

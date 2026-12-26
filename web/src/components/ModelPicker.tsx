@@ -19,11 +19,18 @@ export function useModelChoice(): [string | undefined, (id: string) => void] {
   return [value, set];
 }
 
-/** Rough seconds per image, for progress hints (measured on the test machine, see docs/). */
+/** Rough seconds per image, for progress hints: medians on 20 DIS-VD photos (~5 MP) on the test
+ * machine (RTX 3060 Laptop, Ryzen 7 5800H), cutout with decontamination; see docs/results/speed. */
 export function secondsPerImage(device: Device | null | undefined, model: string | undefined): number {
   const gpu = device === "cuda" || device === "directml";
-  if (model === "fast") return gpu ? 0.5 : 2;
-  return gpu ? 1.2 : 8;
+  if (model === "fast") return gpu ? 0.6 : 1.7;
+  return gpu ? 0.9 : 5.4;
+}
+
+/** "khoảng 10 giây" / "khoảng 3 phút", never less than 5 seconds. */
+export function formatEstimate(seconds: number): string {
+  if (seconds < 60) return `khoảng ${Math.max(5, Math.round(seconds / 5) * 5)} giây`;
+  return `khoảng ${Math.round(seconds / 60)} phút`;
 }
 
 export function ModelPicker({ value, onChange, disabled }: { value?: string; onChange: (id: string) => void; disabled?: boolean }) {

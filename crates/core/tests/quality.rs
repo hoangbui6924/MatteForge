@@ -120,3 +120,20 @@ fn image_without_subject_does_not_fail() {
         eprintln!("ảnh {name}: tỉ lệ alpha trung bình {mean:.3}");
     }
 }
+
+/// The server swaps models at run time: a model loaded after another one was dropped must
+/// work (ONNX Runtime allows a single environment per process, so it has to be shared).
+#[test]
+fn model_can_be_swapped_at_run_time() {
+    let Some(model) = model() else { return };
+    let png = matteforge_core::pipeline::encode_png(&image::DynamicImage::ImageRgb8(
+        image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30])),
+    ))
+    .unwrap();
+    for round in 0..3 {
+        let engine = engine(model.clone());
+        let out = engine.process(&png, &MASK);
+        assert!(out.is_ok(), "lần nạp {round}: {:?}", out.err());
+        drop(engine);
+    }
+}

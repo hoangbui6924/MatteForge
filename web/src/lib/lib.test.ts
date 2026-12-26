@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeHex, sameBackground, toParam, TRANSPARENT } from "./background";
 import { filenameFromDisposition, formatBytes } from "./download";
+import { formatEstimate, secondsPerImage } from "@/components/ModelPicker";
 
 describe("background", () => {
   it("builds the server parameter", () => {
@@ -31,5 +32,18 @@ describe("download", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(2048)).toBe("2 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+  });
+});
+
+describe("estimate", () => {
+  it("speaks in seconds under a minute, minutes above", () => {
+    expect(formatEstimate(1)).toBe("khoảng 5 giây");
+    expect(formatEstimate(6 * 0.9)).toBe("khoảng 5 giây");
+    expect(formatEstimate(23)).toBe("khoảng 25 giây");
+    expect(formatEstimate(100 * 5.4)).toBe("khoảng 9 phút");
+  });
+  it("is faster on the GPU and with the fast model", () => {
+    expect(secondsPerImage("cuda", "quality")).toBeLessThan(secondsPerImage("cpu", "quality"));
+    expect(secondsPerImage("cpu", "fast")).toBeLessThan(secondsPerImage("cpu", "quality"));
   });
 });

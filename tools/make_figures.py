@@ -126,7 +126,8 @@ if micro_rs and (RES / "micro_python.json").exists():
     ax.set_xscale("log")
     ax.set_xlabel("Thời gian (ms, thang log)")
     ax.set_title("Từng bước xử lý ảnh 16 MP: Rust so với Python", loc="left")
-    ax.legend(loc="lower right", fontsize=8.5)
+    ax.legend(loc="upper right", fontsize=8.5)
+    ax.set_xlim(right=max(micro_py.values()) * 5)
     ax.grid(axis="y", visible=False)
     fig.savefig(FIG / "micro_16mp.png")
     plt.close(fig)
@@ -143,7 +144,9 @@ if sp.exists():
     impls = [
         ("rust_cpu.csv", "Rust, CPU, 1024", False),
         ("python_cpu.csv", "Python (PIL + NumPy + onnxruntime), CPU, 1024", False),
-        ("rembg_cpu.csv", "rembg 2.0 (cùng mô hình), CPU, 1024", False),
+        ("rust_cpu_nodecont.csv", "Rust, CPU, 1024, không khử viền", False),
+        ("python_cpu_nodecont.csv", "Python, CPU, 1024, không khử viền", False),
+        ("rembg_cpu.csv", "rembg 2.0 (cùng mô hình, không khử viền), CPU, 1024", False),
         ("rust_cpu512.csv", "Rust, CPU, 512", False),
         ("rust_gpu.csv", "Rust, GPU CUDA, 1024 FP32", True),
         ("rust_gpufp16.csv", "Rust, GPU CUDA, 1024 FP16", True),
@@ -216,14 +219,14 @@ if rss:
         r = rows(p)
         t = [int(x["seconds"]) / 60 for x in r]
         v = [int(x["rss_mb"]) for x in r]
-        ax.plot(t, v, color=color, linewidth=2, label=lab)
+        ax.plot(t, v, color=color, linewidth=1, label=lab)
         half = v[len(v) // 2 :]
         body.append([lab, fmt(max(v)), fmt(statistics.median(half)), f"{t[-1]:.1f}"])
         ax.annotate(f"đỉnh {max(v)} MB", (t[v.index(max(v))], max(v)), textcoords="offset points", xytext=(4, 6), fontsize=8.5, color=TEXT)
     table(["Thiết bị", "RSS đỉnh (MB)", "RSS trung vị nửa sau (MB)", "Thời gian (phút)"], body)
     ax.set_xlabel("Thời gian (phút)")
     ax.set_ylabel("RSS (MB)")
-    ax.set_ylim(bottom=0)
+    ax.set_ylim(0, max(int(x["rss_mb"]) for _, p in rss for x in rows(p)) * 1.2)
     ax.set_title("Bộ nhớ của tiến trình khi xử lý 200 ảnh liên tiếp", loc="left")
     ax.legend(fontsize=8.5)
     fig.savefig(FIG / "rss_200.png")
@@ -290,17 +293,28 @@ if vd.exists():
         md.append(f"## Các biến thể trên cùng {body[0][1]} ảnh mà bản chính thức đã chạy (25 ảnh đầu mỗi tập DIS-TE)\n")
         table(["Mô hình", "Số ảnh", "IoU", "MAE"], body)
 
-    fig, ax = plt.subplots(figsize=(7.2, 3.6))
+    # one line per variant across the subsets (ordered by shape complexity), direct labels
+    fig, ax = plt.subplots(figsize=(7.2, 3.8))
     keys = [v for v in variants if v[0] in data]
-    w = 0.8 / max(1, len(keys))
-    for i, (key, label, color) in enumerate(keys):
-        xs = [s - 1 + (i - (len(keys) - 1) / 2) * w for s, _, _ in data[key]]
-        ax.bar(xs, [m["max_f"] for _, m, _ in data[key]], width=w - 0.03, color=color, label=label)
+    ends = []
+    for key, label, color in keys:
+        xs = [s - 1 for s, _, _ in data[key]]
+        ys = [m["max_f"] for _, m, _ in data[key]]
+        dashed = key == "official"
+        ax.plot(xs, ys, color=color, linewidth=2, marker="o", markersize=7, linestyle="--" if dashed else "-", label=label)
+        ends.append([ys[-1], label, color])
+    # spread the end labels so FP32 and FP16 (almost equal) do not overlap
+    ends.sort()
+    for i in range(1, len(ends)):
+        ends[i][0] = max(ends[i][0], ends[i - 1][0] + 0.022)
+    for y, label, _ in ends:
+        ax.text(3.12, y, label, va="center", fontsize=8.5, color=TEXT)
     ax.set_xticks(range(4), ["DIS-TE1\n(đơn giản)", "DIS-TE2", "DIS-TE3", "DIS-TE4\n(phức tạp)"])
-    ax.set_ylim(0.5, 1.0)
-    ax.set_ylabel("max F-beta (beta² = 0.3)")
+    ax.set_xlim(-0.2, 4.9)
+    ax.set_ylim(0.75, 1.0)
+    ax.set_ylabel("max F-beta (beta² = 0,3)")
     ax.set_title("Chất lượng mặt nạ theo độ phức tạp hình dạng", loc="left")
-    ax.legend(fontsize=8, loc="lower left")
+    ax.legend(fontsize=8, loc="lower left", ncol=2)
     ax.grid(axis="x", visible=False)
     fig.savefig(FIG / "variants_quality.png")
     plt.close(fig)

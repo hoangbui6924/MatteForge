@@ -60,22 +60,24 @@ def add_field(paragraph, instr: str, placeholder: str):
 
 
 def add_runs(paragraph, text: str, size: float | None = None):
-    # **bold**, *italic*, `code`
+    # **bold**, *italic*, `code`; \* is a literal asterisk
+    star = "\uE000"
+    text = text.replace("\\*", star)
     for part in re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)", text):
         if not part:
             continue
         if part.startswith("**"):
-            r = paragraph.add_run(part[2:-2])
+            r = paragraph.add_run(part[2:-2].replace(star, "*"))
             r.bold = True
         elif part.startswith("`"):
-            r = paragraph.add_run(part[1:-1])
+            r = paragraph.add_run(part[1:-1].replace(star, "*"))
             r.font.name = "Consolas"
             r.font.size = Pt(11)
         elif part.startswith("*"):
-            r = paragraph.add_run(part[1:-1])
+            r = paragraph.add_run(part[1:-1].replace(star, "*"))
             r.italic = True
         else:
-            r = paragraph.add_run(part)
+            r = paragraph.add_run(part.replace(star, "*"))
         if size and not part.startswith("`"):
             r.font.size = Pt(size)
 
