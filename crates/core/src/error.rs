@@ -5,7 +5,11 @@ pub enum Error {
     Decode(String),
 
     #[error("ảnh quá lớn: {width}x{height}, tối đa {max_pixels} điểm ảnh")]
-    TooLarge { width: u32, height: u32, max_pixels: u64 },
+    TooLarge {
+        width: u32,
+        height: u32,
+        max_pixels: u64,
+    },
 
     #[error("chưa nạp được mô hình: {0}")]
     ModelUnavailable(String),

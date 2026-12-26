@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, str::FromStr, time::Instant};
 
-use image::{DynamicImage, GrayImage, ImageEncoder, RgbImage, codecs::png};
+use image::{DynamicImage, GrayImage, ImageEncoder, codecs::png};
 use serde::Serialize;
 
 use crate::{
@@ -69,7 +69,11 @@ impl FromStr for Background {
             _ => {}
         }
         let hex = s.strip_prefix('#').unwrap_or(&s);
-        let bad = || Error::Image(format!("màu nền không hợp lệ: {s} (dùng transparent hoặc #rrggbb)"));
+        let bad = || {
+            Error::Image(format!(
+                "màu nền không hợp lệ: {s} (dùng transparent hoặc #rrggbb)"
+            ))
+        };
         if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(bad());
         }
@@ -133,7 +137,11 @@ impl Engine {
     /// Never fails: if the model cannot be loaded the engine still starts (so the web UI can
     /// say what is wrong) and every request returns [`Error::ModelUnavailable`].
     pub fn new(cfg: EngineConfig) -> Self {
-        let opts = MatterOptions { prefer_gpu: cfg.prefer_gpu, intra_threads: cfg.intra_threads, low_memory: cfg.low_memory };
+        let opts = MatterOptions {
+            prefer_gpu: cfg.prefer_gpu,
+            intra_threads: cfg.intra_threads,
+            low_memory: cfg.low_memory,
+        };
         let matter = Matter::load(&cfg.model_path, opts).map_err(|e| e.to_string());
         let mut input_size = cfg.input_size;
         match &matter {
@@ -143,7 +151,10 @@ impl Engine {
                         tracing::warn!("mô hình nhận ảnh {w}x{h} không vuông; dùng cạnh {h}");
                     }
                     if h != cfg.input_size {
-                        tracing::warn!("mô hình có kích thước đầu vào cố định {h}, bỏ qua giá trị {}", cfg.input_size);
+                        tracing::warn!(
+                            "mô hình có kích thước đầu vào cố định {h}, bỏ qua giá trị {}",
+                            cfg.input_size
+                        );
                     }
                     input_size = h;
                 }
@@ -151,7 +162,16 @@ impl Engine {
             }
             Err(e) => tracing::error!("{e}"),
         }
-        Self { cfg, matter, input_size }
+        Self {
+            cfg,
+            matter,
+            input_size,
+        }
+    }
+
+    /// Side of the square image the model receives (read from the model when it is fixed).
+    pub fn input_size(&self) -> u32 {
+        self.input_size
     }
 
     pub fn config(&self) -> &EngineConfig {
@@ -170,73 +190,92 @@ impl Engine {
     }
 
     fn matter(&self) -> Result<&Matter> {
-        self.matter.as_ref().map_err(|e| Error::ModelUnavailable(e.clone()))
+        self.matter
+            .as_ref()
+            .map_err(|e| Error::ModelUnavailable(e.clone()))
     }
 
     /// Full-resolution alpha matte for an already decoded image.
-    pub fn alpha(&self, img: &RgbImage, t: &mut Timings) -> Result<GrayImage> {
-        let matter = self.matter()?;
-
-        let start = Instant::now();
-        let input = preprocess(img, self.input_size)?;
-        t.preprocess_ms = ms(start);
-
-        let start = Instant::now();
-        let small = matter.predict(&input)?;
-        t.infer_ms = ms(start);
-
-        let start = Instant::now();
-        let mut alpha = upscale_alpha(&small, img.width(), img.height())?;
-        refine_alpha(&mut alpha, self.cfg.alpha_low, self.cfg.alpha_high);
-        t.postprocess_ms = ms(start);
-        Ok(alpha)
-    }
-
-    /// Bytes of an uploaded image in, PNG out.
     pub fn process(&self, bytes: &[u8], opts: &ProcessOptions) -> Result<Processed> {
-        let all = Instant::now();
-        let mut t = Timings::default();
-
-        let start = Instant::now();
-        let img = decode(bytes, &self.cfg.limits)?;
-        t.decode_ms = ms(start);
-
-        let alpha = self.alpha(&img, &mut t)?;
-
-        let start = Instant::now();
-        let out: DynamicImage = match opts.output {
-            OutputKind::Mask => DynamicImage::ImageLuma8(alpha),
-            OutputKind::Cutout => {
-                let fg = if self.cfg.decontaminate {
-                    // radii scale with image size so results look alike at any resolution
-                    let side = img.width().max(img.height()) as usize;
-                    estimate_foreground(&img, &alpha, (side / 40).max(8), (side / 600).max(2))
-                } else {
-                    img
-                };
-                match opts.background {
-                    Background::Transparent => DynamicImage::ImageRgba8(compose_rgba(&fg, &alpha)),
-                    Background::Color(c) => DynamicImage::ImageRgb8(compose_over(&fg, &alpha, c)),
-                }
-            }
-        };
-        t.postprocess_ms += ms(start);
-
-        let start = Instant::now();
-        let png = encode_png(&out)?;
-        t.encode_ms = ms(start);
-        t.total_ms = ms(all);
-
-        Ok(Processed { png, width: out.width(), height: out.height(), timings: t })
+        process_with(&self.cfg, self.input_size, bytes, opts, |input| {
+            self.matter()?.predict(input)
+        })
     }
 }
 
-/// Fast PNG settings: outputs are large and the zlib level barely changes their size.
+/// The whole pipeline with the model call supplied by the caller: decode, preprocess,
+/// `predict`, upscale + refine the mask, decontaminate, compose and encode. `Engine::process`
+/// passes the ONNX model; benchmarks pass a cheap stand-in to time the Rust stages alone.
+pub fn process_with(
+    cfg: &EngineConfig,
+    input_size: u32,
+    bytes: &[u8],
+    opts: &ProcessOptions,
+    predict: impl FnOnce(&ndarray::Array4<f32>) -> Result<GrayImage>,
+) -> Result<Processed> {
+    let all = Instant::now();
+    let mut t = Timings::default();
+
+    let start = Instant::now();
+    let img = decode(bytes, &cfg.limits)?;
+    t.decode_ms = ms(start);
+
+    let start = Instant::now();
+    let input = preprocess(&img, input_size)?;
+    t.preprocess_ms = ms(start);
+
+    let start = Instant::now();
+    let small = predict(&input)?;
+    drop(input);
+    t.infer_ms = ms(start);
+
+    let start = Instant::now();
+    let mut alpha = upscale_alpha(&small, img.width(), img.height())?;
+    refine_alpha(&mut alpha, cfg.alpha_low, cfg.alpha_high);
+    let out: DynamicImage = match opts.output {
+        OutputKind::Mask => DynamicImage::ImageLuma8(alpha),
+        OutputKind::Cutout => {
+            let fg = if cfg.decontaminate {
+                let side = img.width().max(img.height()) as usize;
+                estimate_foreground(&img, &alpha, (side / 40).max(8), (side / 600).max(2))
+            } else {
+                img
+            };
+            match opts.background {
+                Background::Transparent => DynamicImage::ImageRgba8(compose_rgba(&fg, &alpha)),
+                Background::Color(c) => DynamicImage::ImageRgb8(compose_over(&fg, &alpha, c)),
+            }
+        }
+    };
+    t.postprocess_ms = ms(start);
+
+    let start = Instant::now();
+    let png = encode_png(&out)?;
+    t.encode_ms = ms(start);
+    t.total_ms = ms(all);
+
+    Ok(Processed {
+        png,
+        width: out.width(),
+        height: out.height(),
+        timings: t,
+    })
+}
+
 pub fn encode_png(img: &DynamicImage) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
-    png::PngEncoder::new_with_quality(&mut buf, png::CompressionType::Fast, png::FilterType::Adaptive)
-        .write_image(img.as_bytes(), img.width(), img.height(), img.color().into())
-        .map_err(Error::image)?;
+    png::PngEncoder::new_with_quality(
+        &mut buf,
+        png::CompressionType::Fast,
+        png::FilterType::Adaptive,
+    )
+    .write_image(
+        img.as_bytes(),
+        img.width(),
+        img.height(),
+        img.color().into(),
+    )
+    .map_err(Error::image)?;
     Ok(buf)
 }
 
@@ -247,25 +286,106 @@ fn ms(since: Instant) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::GenericImageView;
 
     #[test]
     fn parses_backgrounds() {
-        assert_eq!("transparent".parse::<Background>().unwrap(), Background::Transparent);
+        assert_eq!(
+            "transparent".parse::<Background>().unwrap(),
+            Background::Transparent
+        );
         assert_eq!("".parse::<Background>().unwrap(), Background::Transparent);
-        assert_eq!("WHITE".parse::<Background>().unwrap(), Background::Color([255, 255, 255]));
-        assert_eq!("#1e90ff".parse::<Background>().unwrap(), Background::Color([0x1e, 0x90, 0xff]));
-        assert_eq!("00ff00".parse::<Background>().unwrap(), Background::Color([0, 255, 0]));
+        assert_eq!(
+            "WHITE".parse::<Background>().unwrap(),
+            Background::Color([255, 255, 255])
+        );
+        assert_eq!(
+            "#1e90ff".parse::<Background>().unwrap(),
+            Background::Color([0x1e, 0x90, 0xff])
+        );
+        assert_eq!(
+            "00ff00".parse::<Background>().unwrap(),
+            Background::Color([0, 255, 0])
+        );
         assert!("#12345".parse::<Background>().is_err());
         assert!("#gggggg".parse::<Background>().is_err());
     }
 
     #[test]
     fn engine_without_model_reports_status() {
-        let engine = Engine::new(EngineConfig { model_path: "nope.onnx".into(), ..Default::default() });
+        let engine = Engine::new(EngineConfig {
+            model_path: "nope.onnx".into(),
+            ..Default::default()
+        });
         let st = engine.status();
         assert!(!st.model_loaded && st.error.is_some());
-        let err = engine.process(b"x", &ProcessOptions::default()).err().unwrap();
+        let err = engine
+            .process(b"x", &ProcessOptions::default())
+            .err()
+            .unwrap();
         // decoding happens first, so garbage input is reported as a decode error
         assert!(matches!(err, Error::Decode(_)));
+    }
+
+    /// Stand-in for the model: half of the image (by the normalized red channel) is subject.
+    fn fake(x: &ndarray::Array4<f32>) -> Result<GrayImage> {
+        let (h, w) = (x.shape()[2], x.shape()[3]);
+        Ok(GrayImage::from_fn(w as u32, h as u32, |i, j| {
+            image::Luma([if x[[0, 0, j as usize, i as usize]] > 0.0 {
+                255
+            } else {
+                0
+            }])
+        }))
+    }
+
+    fn png_of(img: &image::RgbImage) -> Vec<u8> {
+        encode_png(&DynamicImage::ImageRgb8(img.clone())).unwrap()
+    }
+
+    #[test]
+    fn tiny_and_extreme_aspect_images_go_through() {
+        let cfg = EngineConfig::default();
+        for (w, h) in [(1, 1), (2, 3), (1, 2000), (3000, 2), (17, 5)] {
+            let img = image::RgbImage::from_fn(w, h, |x, _| image::Rgb([(x % 256) as u8, 128, 64]));
+            for output in [OutputKind::Cutout, OutputKind::Mask] {
+                let opts = ProcessOptions {
+                    background: Background::Transparent,
+                    output,
+                };
+                let out = process_with(&cfg, 1024, &png_of(&img), &opts, fake).unwrap();
+                assert_eq!((out.width, out.height), (w, h), "{w}x{h} {output:?}");
+                let back = image::load_from_memory(&out.png).unwrap();
+                assert_eq!(back.dimensions(), (w, h));
+            }
+        }
+    }
+
+    #[test]
+    fn cutout_alpha_follows_the_mask() {
+        // left half bright (subject for the fake model), right half dark
+        let img = image::RgbImage::from_fn(64, 32, |x, _| {
+            if x < 32 {
+                image::Rgb([250, 250, 250])
+            } else {
+                image::Rgb([5, 5, 5])
+            }
+        });
+        let opts = ProcessOptions {
+            background: Background::Transparent,
+            output: OutputKind::Cutout,
+        };
+        let out = process_with(&EngineConfig::default(), 1024, &png_of(&img), &opts, fake).unwrap();
+        let rgba = image::load_from_memory(&out.png).unwrap().into_rgba8();
+        assert_eq!(rgba.get_pixel(4, 16).0[3], 255);
+        assert_eq!(rgba.get_pixel(60, 16).0[3], 0);
+        let white = ProcessOptions {
+            background: Background::Color([255, 255, 255]),
+            output: OutputKind::Cutout,
+        };
+        let out =
+            process_with(&EngineConfig::default(), 1024, &png_of(&img), &white, fake).unwrap();
+        let rgb = image::load_from_memory(&out.png).unwrap().into_rgb8();
+        assert_eq!(rgb.get_pixel(60, 16).0, [255, 255, 255]);
     }
 }

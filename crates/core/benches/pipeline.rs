@@ -15,7 +15,9 @@ const W: u32 = 4896;
 const H: u32 = 3264;
 
 fn synthetic() -> (RgbImage, GrayImage) {
-    let img = RgbImage::from_fn(W, H, |x, y| Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 239) as u8]));
+    let img = RgbImage::from_fn(W, H, |x, y| {
+        Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 239) as u8])
+    });
     let cx = W as f32 / 2.0;
     let cy = H as f32 / 2.0;
     let alpha = GrayImage::from_fn(W, H, |x, y| {
@@ -31,12 +33,24 @@ fn bench(c: &mut Criterion) {
 
     let mut g = c.benchmark_group("16MP");
     g.sample_size(10);
-    g.bench_function("resize_to_1024", |b| b.iter(|| resize_rgb(black_box(&img), 1024, 1024).unwrap()));
-    g.bench_function("preprocess_tensor", |b| b.iter(|| preprocess(black_box(&img), 1024).unwrap()));
-    g.bench_function("upscale_mask", |b| b.iter(|| upscale_alpha(black_box(&small_mask), W, H).unwrap()));
-    g.bench_function("compose_rgba", |b| b.iter(|| compose_rgba(black_box(&img), black_box(&alpha))));
-    g.bench_function("compose_over_white", |b| b.iter(|| compose_over(black_box(&img), black_box(&alpha), [255; 3])));
-    g.bench_function("decontaminate", |b| b.iter(|| estimate_foreground(black_box(&img), black_box(&alpha), 122, 8)));
+    g.bench_function("resize_to_1024", |b| {
+        b.iter(|| resize_rgb(black_box(&img), 1024, 1024).unwrap())
+    });
+    g.bench_function("preprocess_tensor", |b| {
+        b.iter(|| preprocess(black_box(&img), 1024).unwrap())
+    });
+    g.bench_function("upscale_mask", |b| {
+        b.iter(|| upscale_alpha(black_box(&small_mask), W, H).unwrap())
+    });
+    g.bench_function("compose_rgba", |b| {
+        b.iter(|| compose_rgba(black_box(&img), black_box(&alpha)))
+    });
+    g.bench_function("compose_over_white", |b| {
+        b.iter(|| compose_over(black_box(&img), black_box(&alpha), [255; 3]))
+    });
+    g.bench_function("decontaminate", |b| {
+        b.iter(|| estimate_foreground(black_box(&img), black_box(&alpha), 122, 8))
+    });
     g.finish();
 }
 

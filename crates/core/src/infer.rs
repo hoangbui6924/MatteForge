@@ -22,7 +22,7 @@ use crate::{Error, Result};
 #[serde(rename_all = "lowercase")]
 pub enum Device {
     Cpu,
-    /// NVIDIA CUDA (feature `cuda`, needs a CUDA 12 capable driver).
+    /// NVIDIA CUDA (feature `cuda`; see the crate features for driver requirements).
     Cuda,
     /// DirectML (feature `directml`): any DirectX 12 GPU on Windows, NVIDIA/AMD/Intel.
     DirectMl,
@@ -56,12 +56,18 @@ impl Matter {
                 path.display()
             )));
         }
-        let env = ort::init().with_name("matteforge").build().map_err(Error::inference)?;
+        let env = ort::init()
+            .with_name("matteforge")
+            .build()
+            .map_err(Error::inference)?;
 
         let mut picked = None;
         if opts.prefer_gpu {
             // only the providers compiled into this build
-            let candidates = [(cfg!(feature = "cuda"), Device::Cuda), (cfg!(feature = "directml"), Device::DirectMl)];
+            let candidates = [
+                (cfg!(feature = "cuda"), Device::Cuda),
+                (cfg!(feature = "directml"), Device::DirectMl),
+            ];
             for device in candidates.into_iter().filter_map(|(on, d)| on.then_some(d)) {
                 match Self::build(&env, path, &opts, device) {
                     Ok(session) => {
@@ -80,15 +86,30 @@ impl Matter {
             None => (Self::build(&env, path, &opts, Device::Cpu)?, Device::Cpu),
         };
         let fixed_input = fixed_spatial_size(&session);
-        Ok(Self { session: Mutex::new(session), device, fixed_input, _env: env })
+        Ok(Self {
+            session: Mutex::new(session),
+            device,
+            fixed_input,
+            _env: env,
+        })
     }
 
-    fn build(env: &Environment, path: &Path, opts: &MatterOptions, device: Device) -> Result<Session> {
+    fn build(
+        env: &Environment,
+        path: &Path,
+        opts: &MatterOptions,
+        device: Device,
+    ) -> Result<Session> {
         let mut builder = Session::builder(env)
             .map_err(Error::inference)?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .with_optimization_level(GraphOptimizationLevel::All)
             .map_err(Error::inference)?
             .with_intra_threads(opts.intra_threads)
+            .map_err(Error::inference)?
+            // ONNX Runtime's worker threads otherwise busy-wait after each run and take the
+            // cores the rayon post-processing needs (measured: post-processing ~2.5x slower).
+            // MATTEFORGE_ORT_SPIN=1 restores the default, for comparison.
+            .with_intra_op_spinning(std::env::var("MATTEFORGE_ORT_SPIN").is_ok_and(|v| v == "1"))
             .map_err(Error::inference)?;
 
         match device {
@@ -97,14 +118,17 @@ impl Matter {
                     builder = builder
                         .with_memory_pattern(false)
                         .map_err(Error::inference)?
-                        .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])
+                        .with_execution_providers([ort::ep::CPU::default()
+                            .with_arena_allocator(false)
+                            .build()])
                         .map_err(Error::inference)?;
                 }
             }
             #[cfg(feature = "cuda")]
             Device::Cuda => {
+                let cuda = cuda_options(&std::env::var("MATTEFORGE_CUDA").unwrap_or_default());
                 builder = builder
-                    .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
+                    .with_execution_providers([cuda.build().error_on_failure()])
                     .map_err(Error::inference)?;
             }
             #[cfg(feature = "directml")]
@@ -113,14 +137,22 @@ impl Matter {
                 builder = builder
                     .with_memory_pattern(false)
                     .map_err(Error::inference)?
-                    .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
+                    .with_execution_providers([ort::ep::DirectML::default()
+                        .build()
+                        .error_on_failure()])
                     .map_err(Error::inference)?;
             }
             #[allow(unreachable_patterns)]
-            other => return Err(Error::ModelUnavailable(format!("bản build này không bật {other:?}"))),
+            other => {
+                return Err(Error::ModelUnavailable(format!(
+                    "bản build này không bật {other:?}"
+                )));
+            }
         }
 
-        builder.commit_from_file(path).map_err(|e| Error::ModelUnavailable(e.to_string()))
+        builder
+            .commit_from_file(path)
+            .map_err(|e| Error::ModelUnavailable(e.to_string()))
     }
 
     pub fn device(&self) -> Device {
@@ -136,11 +168,18 @@ impl Matter {
     /// probability map as an 8-bit mask at the model's output resolution.
     pub fn predict(&self, input: &Array4<f32>) -> Result<GrayImage> {
         let tensor = TensorRef::from_array_view(input.view()).map_err(Error::inference)?;
-        let mut session = self.session.lock().map_err(|_| Error::Inference("session bị khóa hỏng".into()))?;
-        let outputs = session.run(ort::inputs![tensor]).map_err(Error::inference)?;
+        let mut session = self
+            .session
+            .lock()
+            .map_err(|_| Error::Inference("session bị khóa hỏng".into()))?;
+        let outputs = session
+            .run(ort::inputs![tensor])
+            .map_err(Error::inference)?;
 
         // BiRefNet exports put the final, full-resolution prediction first (same as rembg)
-        let (shape, data) = outputs[0].try_extract_tensor::<f32>().map_err(Error::inference)?;
+        let (shape, data) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(Error::inference)?;
         let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
         let (h, w) = match dims.as_slice() {
             [.., h, w] if *h > 0 && *w > 0 => (*h, *w),
@@ -149,6 +188,28 @@ impl Matter {
         let plane = &data[..h * w];
         Ok(to_mask(plane, w as u32, h as u32))
     }
+}
+
+/// CUDA provider options. `spec` (env `MATTEFORGE_CUDA`) is a comma list, for experiments:
+/// `exhaustive` / `heuristic` / `default` picks the cuDNN convolution search, and `arena-pow2`
+/// restores the default power-of-two arena growth.
+#[cfg(feature = "cuda")]
+fn cuda_options(spec: &str) -> ort::ep::CUDA {
+    use ort::ep::{ArenaExtendStrategy, cuda::ConvAlgorithmSearch};
+    let has = |w: &str| spec.split(',').any(|s| s.trim() == w);
+    let mut cuda = ort::ep::CUDA::default();
+    // grow the GPU arena only by what is requested: a 6 GB laptop GPU has no room for the
+    // default power-of-two growth at 1024x1024
+    if !has("arena-pow2") {
+        cuda = cuda.with_arena_extend_strategy(ArenaExtendStrategy::SameAsRequested);
+    }
+    if has("heuristic") {
+        cuda = cuda.with_conv_algorithm_search(ConvAlgorithmSearch::Heuristic);
+    } else if has("default") {
+        cuda = cuda.with_conv_algorithm_search(ConvAlgorithmSearch::Default);
+    }
+    // otherwise ONNX Runtime's own default: exhaustive search, once per input shape
+    cuda
 }
 
 fn fixed_spatial_size(session: &Session) -> Option<(u32, u32)> {
@@ -193,7 +254,9 @@ mod tests {
 
     #[test]
     fn missing_model_is_reported() {
-        let err = Matter::load(Path::new("does/not/exist.onnx"), MatterOptions::default()).err().unwrap();
+        let err = Matter::load(Path::new("does/not/exist.onnx"), MatterOptions::default())
+            .err()
+            .unwrap();
         assert!(matches!(err, Error::ModelUnavailable(_)));
     }
 }

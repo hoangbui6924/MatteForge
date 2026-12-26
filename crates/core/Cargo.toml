@@ -7,17 +7,25 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = []
-# CUDA execution provider for ONNX Runtime (needs a CUDA 12 capable NVIDIA driver)
+default = ["bundled"]
+# Link the ONNX Runtime 1.31 build that ort downloads at compile time (the normal setup).
+bundled = ["ort/download-binaries", "ort/copy-dylibs", "ort/tls-native", "ort/api-31"]
+# CUDA execution provider for ONNX Runtime. With the bundled ONNX Runtime it needs a
+# CUDA 13 driver; combine with `load-dynamic` to use an older CUDA 11.8 build instead.
 cuda = ["ort/cuda"]
+# Load libonnxruntime at run time from ORT_DYLIB_PATH instead of linking the bundled one.
+# Build with --no-default-features: ort then accepts any ONNX Runtime >= 1.17
+# (scripts/wsl.sh uses 1.18.1 + CUDA 11.8 so old NVIDIA drivers work).
+load-dynamic = ["ort/load-dynamic"]
 # DirectML execution provider: any DirectX 12 GPU on Windows (NVIDIA, AMD, Intel)
 directml = ["ort/directml"]
 
 [dependencies]
-fast_image_resize = "6.2"
+# rayon: large resizes (16 MP mask upscale) are split across threads
+fast_image_resize = { version = "6.2", features = ["rayon"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "rayon"] }
 ndarray = "0.17"
-ort = "=2.0.0-rc.15"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing"] }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

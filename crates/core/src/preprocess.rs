@@ -1,6 +1,9 @@
 //! Shrink the image to the model's input size and turn it into a normalized NCHW tensor.
 
-use fast_image_resize::{self as fr, PixelType, ResizeAlg, ResizeOptions, Resizer, images::{Image, ImageRef}};
+use fast_image_resize::{
+    self as fr, PixelType, ResizeAlg, ResizeOptions, Resizer,
+    images::{Image, ImageRef},
+};
 use image::{GrayImage, RgbImage};
 use ndarray::Array4;
 
@@ -17,18 +20,26 @@ fn options() -> ResizeOptions {
 
 /// SIMD resize of an RGB8 image (AVX2 / SSE4.1 / NEON picked at runtime by fast_image_resize).
 pub fn resize_rgb(img: &RgbImage, width: u32, height: u32) -> Result<RgbImage> {
-    let src = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8x3).map_err(Error::image)?;
+    let src = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8x3)
+        .map_err(Error::image)?;
     let mut dst = Image::new(width, height, PixelType::U8x3);
-    Resizer::new().resize(&src, &mut dst, &options()).map_err(Error::image)?;
-    RgbImage::from_raw(width, height, dst.into_vec()).ok_or_else(|| Error::Image("sai kích thước bộ đệm".into()))
+    Resizer::new()
+        .resize(&src, &mut dst, &options())
+        .map_err(Error::image)?;
+    RgbImage::from_raw(width, height, dst.into_vec())
+        .ok_or_else(|| Error::Image("sai kích thước bộ đệm".into()))
 }
 
 /// Same as [`resize_rgb`] for a single-channel mask.
 pub fn resize_gray(img: &GrayImage, width: u32, height: u32) -> Result<GrayImage> {
-    let src = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8).map_err(Error::image)?;
+    let src = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8)
+        .map_err(Error::image)?;
     let mut dst = Image::new(width, height, PixelType::U8);
-    Resizer::new().resize(&src, &mut dst, &options()).map_err(Error::image)?;
-    GrayImage::from_raw(width, height, dst.into_vec()).ok_or_else(|| Error::Image("sai kích thước bộ đệm".into()))
+    Resizer::new()
+        .resize(&src, &mut dst, &options())
+        .map_err(Error::image)?;
+    GrayImage::from_raw(width, height, dst.into_vec())
+        .ok_or_else(|| Error::Image("sai kích thước bộ đệm".into()))
 }
 
 /// RGB8 (already at model size) -> [1, 3, H, W] float tensor, normalized with [`MEAN`] / [`STD`].
@@ -44,7 +55,7 @@ pub fn to_tensor(img: &RgbImage) -> Array4<f32> {
 
     let (r, rest) = buf.split_at_mut(plane);
     let (g, b) = rest.split_at_mut(plane);
-    for (i, px) in img.as_raw().chunks_exact(3).enumerate() {
+    for (i, px) in img.as_raw().as_chunks::<3>().0.iter().enumerate() {
         r[i] = f32::from(px[0]) * scale[0] + offset[0];
         g[i] = f32::from(px[1]) * scale[1] + offset[1];
         b[i] = f32::from(px[2]) * scale[2] + offset[2];
@@ -64,10 +75,14 @@ mod tests {
 
     #[test]
     fn tensor_shape_and_range() {
-        let img = RgbImage::from_fn(640, 480, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 128]));
+        let img = RgbImage::from_fn(640, 480, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 128])
+        });
         let t = preprocess(&img, 256).unwrap();
         assert_eq!(t.shape(), &[1, 3, 256, 256]);
-        let (lo, hi) = t.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        let (lo, hi) = t
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
         // (0 - 0.485) / 0.229 = -2.12 ... (1 - 0.406) / 0.225 = 2.64
         assert!(lo >= -2.2 && hi <= 2.7, "range {lo}..{hi}");
     }

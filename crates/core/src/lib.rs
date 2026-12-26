@@ -14,4 +14,7 @@ pub mod preprocess;
 
 pub use error::{Error, Result};
 pub use image;
-pub use pipeline::{Background, Engine, EngineConfig, EngineStatus, OutputKind, ProcessOptions, Processed, Timings};
+pub use ndarray;
+pub use pipeline::{
+    Background, Engine, EngineConfig, EngineStatus, OutputKind, ProcessOptions, Processed, Timings,
+};
