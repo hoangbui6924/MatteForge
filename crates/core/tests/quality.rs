@@ -137,3 +137,27 @@ fn model_can_be_swapped_at_run_time() {
         drop(engine);
     }
 }
+
+/// `Engine::alpha` on a borrowed view (the Python binding's path) must give exactly the mask
+/// that `Engine::process` writes for the same image file.
+#[test]
+fn alpha_of_a_view_matches_the_file_pipeline() {
+    let Some(model) = model() else { return };
+    let e = engine(model);
+    let img = image::RgbImage::from_fn(160, 120, |x, y| {
+        let inside = (x as i32 - 80).pow(2) + (y as i32 - 60).pow(2) < 40 * 40;
+        if inside {
+            image::Rgb([220, 40, 40])
+        } else {
+            image::Rgb([(x % 64) as u8 + 100, 180, (y % 32) as u8 + 150])
+        }
+    });
+    let png = matteforge_core::pipeline::encode_png(&image::DynamicImage::ImageRgb8(img.clone()))
+        .unwrap();
+    let from_file = image::load_from_memory(&e.process(&png, &MASK).unwrap().png)
+        .unwrap()
+        .into_luma8();
+    let view = matteforge_core::RgbView::from_raw(160, 120, img.as_raw().as_slice()).unwrap();
+    let from_view = e.alpha(&view).unwrap();
+    assert_eq!(from_view.as_raw(), from_file.as_raw());
+}

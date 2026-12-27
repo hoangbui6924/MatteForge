@@ -2,14 +2,14 @@
 
 use std::{path::PathBuf, str::FromStr, time::Instant};
 
-use image::{DynamicImage, GrayImage, ImageEncoder, codecs::png};
+use image::{DynamicImage, GrayImage, ImageBuffer, ImageEncoder, Luma, Rgb, codecs::png};
 use serde::Serialize;
 
 use crate::{
-    Error, Result,
+    Error, Pixels, Result,
     decode::{DecodeLimits, decode},
     infer::{Device, Matter, MatterOptions},
-    postprocess::{compose_over, compose_rgba, estimate_foreground, refine_alpha, upscale_alpha},
+    postprocess::{compose_over, compose_rgba, decontaminate, refine_alpha, upscale_alpha},
     preprocess::preprocess,
 };
 
@@ -195,11 +195,69 @@ impl Engine {
             .map_err(|e| Error::ModelUnavailable(e.clone()))
     }
 
-    /// Full-resolution alpha matte for an already decoded image.
+    /// Encoded image file in, encoded PNG out (what the server and the CLI use).
     pub fn process(&self, bytes: &[u8], opts: &ProcessOptions) -> Result<Processed> {
         process_with(&self.cfg, self.input_size, bytes, opts, |input| {
             self.matter()?.predict(input)
         })
+    }
+
+    /// Full-resolution alpha matte (refined) of an already decoded RGB image, which may be a
+    /// borrowed view ([`crate::RgbView`]): the Python binding passes NumPy memory here.
+    pub fn alpha<C: Pixels>(&self, img: &ImageBuffer<Rgb<u8>, C>) -> Result<GrayImage> {
+        let input = preprocess(img, self.input_size)?;
+        let small = self.matter()?.predict(&input)?;
+        drop(input);
+        finish_alpha(&self.cfg, &small, img.width(), img.height())
+    }
+
+    /// The cut-out of an already decoded RGB image: RGBA on a transparent background, or RGB
+    /// on a solid color.
+    pub fn cutout<C: Pixels + Sync>(
+        &self,
+        img: &ImageBuffer<Rgb<u8>, C>,
+        background: Background,
+    ) -> Result<DynamicImage> {
+        let alpha = self.alpha(img)?;
+        Ok(cutout(&self.cfg, img, &alpha, background))
+    }
+}
+
+/// Model mask -> full-resolution alpha: upscale, then snap with [`refine_alpha`].
+pub fn finish_alpha<C: Pixels>(
+    cfg: &EngineConfig,
+    small: &ImageBuffer<Luma<u8>, C>,
+    width: u32,
+    height: u32,
+) -> Result<GrayImage> {
+    let mut alpha = upscale_alpha(small, width, height)?;
+    refine_alpha(&mut alpha, cfg.alpha_low, cfg.alpha_high);
+    Ok(alpha)
+}
+
+/// Image + full-resolution alpha -> cut-out: decontaminate the edge colors (when enabled),
+/// then compose RGBA, or RGB over the background color.
+pub fn cutout<I: Pixels + Sync, A: Pixels + Sync>(
+    cfg: &EngineConfig,
+    img: &ImageBuffer<Rgb<u8>, I>,
+    alpha: &ImageBuffer<Luma<u8>, A>,
+    background: Background,
+) -> DynamicImage {
+    if cfg.decontaminate {
+        compose(&decontaminate(img, alpha), alpha, background)
+    } else {
+        compose(img, alpha, background)
+    }
+}
+
+fn compose<I: Pixels + Sync, A: Pixels + Sync>(
+    fg: &ImageBuffer<Rgb<u8>, I>,
+    alpha: &ImageBuffer<Luma<u8>, A>,
+    background: Background,
+) -> DynamicImage {
+    match background {
+        Background::Transparent => DynamicImage::ImageRgba8(compose_rgba(fg, alpha)),
+        Background::Color(c) => DynamicImage::ImageRgb8(compose_over(fg, alpha, c)),
     }
 }
 
@@ -230,22 +288,10 @@ pub fn process_with(
     t.infer_ms = ms(start);
 
     let start = Instant::now();
-    let mut alpha = upscale_alpha(&small, img.width(), img.height())?;
-    refine_alpha(&mut alpha, cfg.alpha_low, cfg.alpha_high);
+    let alpha = finish_alpha(cfg, &small, img.width(), img.height())?;
     let out: DynamicImage = match opts.output {
         OutputKind::Mask => DynamicImage::ImageLuma8(alpha),
-        OutputKind::Cutout => {
-            let fg = if cfg.decontaminate {
-                let side = img.width().max(img.height()) as usize;
-                estimate_foreground(&img, &alpha, (side / 40).max(8), (side / 600).max(2))
-            } else {
-                img
-            };
-            match opts.background {
-                Background::Transparent => DynamicImage::ImageRgba8(compose_rgba(&fg, &alpha)),
-                Background::Color(c) => DynamicImage::ImageRgb8(compose_over(&fg, &alpha, c)),
-            }
-        }
+        OutputKind::Cutout => cutout(cfg, &img, &alpha, opts.background),
     };
     t.postprocess_ms = ms(start);
 
@@ -357,6 +403,37 @@ mod tests {
                 assert_eq!((out.width, out.height), (w, h), "{w}x{h} {output:?}");
                 let back = image::load_from_memory(&out.png).unwrap();
                 assert_eq!(back.dimensions(), (w, h));
+            }
+        }
+    }
+
+    /// Borrowed views (how the Python binding passes NumPy memory) and owned images must give
+    /// byte-identical cut-outs, with and without decontamination, on both backgrounds.
+    #[test]
+    fn borrowed_view_gives_the_same_cutout_as_owned_image() {
+        let img = image::RgbImage::from_fn(97, 61, |x, y| {
+            image::Rgb([
+                (x * 7 % 256) as u8,
+                (y * 11 % 256) as u8,
+                ((x + y) % 256) as u8,
+            ])
+        });
+        let alpha = GrayImage::from_fn(97, 61, |x, y| image::Luma([((x * 5 + y * 3) % 256) as u8]));
+        let img_view = crate::RgbView::from_raw(97, 61, img.as_raw().as_slice()).unwrap();
+        let alpha_view = crate::GrayView::from_raw(97, 61, alpha.as_raw().as_slice()).unwrap();
+        for decontaminate in [true, false] {
+            let cfg = EngineConfig {
+                decontaminate,
+                ..Default::default()
+            };
+            for bg in [Background::Transparent, Background::Color([10, 200, 30])] {
+                let owned = cutout(&cfg, &img, &alpha, bg);
+                let viewed = cutout(&cfg, &img_view, &alpha_view, bg);
+                assert_eq!(
+                    owned.as_bytes(),
+                    viewed.as_bytes(),
+                    "{decontaminate} {bg:?}"
+                );
             }
         }
     }

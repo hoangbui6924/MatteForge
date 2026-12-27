@@ -4,10 +4,10 @@ use fast_image_resize::{
     self as fr, PixelType, ResizeAlg, ResizeOptions, Resizer,
     images::{Image, ImageRef},
 };
-use image::{GrayImage, RgbImage};
+use image::{GrayImage, ImageBuffer, Luma, Rgb, RgbImage};
 use ndarray::Array4;
 
-use crate::{Error, Result};
+use crate::{Error, Pixels, Result};
 
 /// ImageNet statistics, the normalization BiRefNet was trained with.
 pub const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -19,7 +19,11 @@ fn options() -> ResizeOptions {
 }
 
 /// SIMD resize of an RGB8 image (AVX2 / SSE4.1 / NEON picked at runtime by fast_image_resize).
-pub fn resize_rgb(img: &RgbImage, width: u32, height: u32) -> Result<RgbImage> {
+pub fn resize_rgb<C: Pixels>(
+    img: &ImageBuffer<Rgb<u8>, C>,
+    width: u32,
+    height: u32,
+) -> Result<RgbImage> {
     let src = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8x3)
         .map_err(Error::image)?;
     let mut dst = Image::new(width, height, PixelType::U8x3);
@@ -31,7 +35,11 @@ pub fn resize_rgb(img: &RgbImage, width: u32, height: u32) -> Result<RgbImage> {
 }
 
 /// Same as [`resize_rgb`] for a single-channel mask.
-pub fn resize_gray(img: &GrayImage, width: u32, height: u32) -> Result<GrayImage> {
+pub fn resize_gray<C: Pixels>(
+    img: &ImageBuffer<Luma<u8>, C>,
+    width: u32,
+    height: u32,
+) -> Result<GrayImage> {
     let src = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8)
         .map_err(Error::image)?;
     let mut dst = Image::new(width, height, PixelType::U8);
@@ -43,7 +51,7 @@ pub fn resize_gray(img: &GrayImage, width: u32, height: u32) -> Result<GrayImage
 }
 
 /// RGB8 (already at model size) -> [1, 3, H, W] float tensor, normalized with [`MEAN`] / [`STD`].
-pub fn to_tensor(img: &RgbImage) -> Array4<f32> {
+pub fn to_tensor<C: Pixels>(img: &ImageBuffer<Rgb<u8>, C>) -> Array4<f32> {
     let (w, h) = (img.width() as usize, img.height() as usize);
     let plane = w * h;
     let mut tensor = Array4::<f32>::zeros((1, 3, h, w));
@@ -64,7 +72,7 @@ pub fn to_tensor(img: &RgbImage) -> Array4<f32> {
 }
 
 /// Full preprocessing: resize to `size` x `size`, then [`to_tensor`].
-pub fn preprocess(img: &RgbImage, size: u32) -> Result<Array4<f32>> {
+pub fn preprocess<C: Pixels>(img: &ImageBuffer<Rgb<u8>, C>, size: u32) -> Result<Array4<f32>> {
     let small = resize_rgb(img, size, size)?;
     Ok(to_tensor(&small))
 }

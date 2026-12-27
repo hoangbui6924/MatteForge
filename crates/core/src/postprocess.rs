@@ -8,14 +8,19 @@
 //!    Forte & Pitié, *Approximate Fast Foreground Colour Estimation* (ICIP 2021).
 //! 4. [`compose_rgba`] / [`compose_over`]: final RGBA or RGB on a solid color.
 
-use image::{GrayImage, RgbImage, RgbaImage};
+use image::{GrayImage, ImageBuffer, Luma, Rgb, RgbImage, RgbaImage};
 use rayon::prelude::*;
 
-use crate::{Result, preprocess::resize_gray};
+use crate::{Pixels, Result, preprocess::resize_gray};
 
-pub fn upscale_alpha(mask: &GrayImage, width: u32, height: u32) -> Result<GrayImage> {
+pub fn upscale_alpha<C: Pixels>(
+    mask: &ImageBuffer<Luma<u8>, C>,
+    width: u32,
+    height: u32,
+) -> Result<GrayImage> {
     if mask.dimensions() == (width, height) {
-        return Ok(mask.clone());
+        return Ok(GrayImage::from_vec(width, height, mask.as_raw().to_vec())
+            .expect("same dimensions as the source"));
     }
     resize_gray(mask, width, height)
 }
@@ -45,9 +50,9 @@ pub fn refine_alpha(alpha: &mut GrayImage, low: u8, high: u8) {
 /// radius to reach far into the subject, then a small one for detail). Pixels with alpha 0
 /// or 255 are not changed by the estimate's final formula in practice, so only the edge band
 /// differs from the input.
-pub fn estimate_foreground(
-    img: &RgbImage,
-    alpha: &GrayImage,
+pub fn estimate_foreground<I: Pixels, A: Pixels>(
+    img: &ImageBuffer<Rgb<u8>, I>,
+    alpha: &ImageBuffer<Luma<u8>, A>,
     large_radius: usize,
     small_radius: usize,
 ) -> RgbImage {
@@ -75,6 +80,16 @@ pub fn estimate_foreground(
         }
     }
     out
+}
+
+/// [`estimate_foreground`] with the radii the pipeline uses, scaled to the image: 1/40 and
+/// 1/600 of the longer side (at least 8 and 2 pixels).
+pub fn decontaminate<I: Pixels, A: Pixels>(
+    img: &ImageBuffer<Rgb<u8>, I>,
+    alpha: &ImageBuffer<Luma<u8>, A>,
+) -> RgbImage {
+    let side = img.width().max(img.height()) as usize;
+    estimate_foreground(img, alpha, (side / 40).max(8), (side / 600).max(2))
 }
 
 /// One blur-fusion step: F' = F_blur + a (I - a F_blur - (1 - a) B_blur), where
@@ -184,7 +199,10 @@ fn blur_columns(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize) {
 
 /// Foreground + alpha -> RGBA (transparent background). Rows run in parallel; the inner
 /// loop is a plain interleave the compiler turns into shuffles.
-pub fn compose_rgba(fg: &RgbImage, alpha: &GrayImage) -> RgbaImage {
+pub fn compose_rgba<I: Pixels + Sync, A: Pixels + Sync>(
+    fg: &ImageBuffer<Rgb<u8>, I>,
+    alpha: &ImageBuffer<Luma<u8>, A>,
+) -> RgbaImage {
     let w = fg.width() as usize;
     let mut out = RgbaImage::new(fg.width(), fg.height());
     if w == 0 {
@@ -215,7 +233,11 @@ fn div255(x: u32) -> u32 {
 }
 
 /// Foreground over a solid color: out = fg * a + color * (1 - a), rows in parallel.
-pub fn compose_over(fg: &RgbImage, alpha: &GrayImage, color: [u8; 3]) -> RgbImage {
+pub fn compose_over<I: Pixels + Sync, A: Pixels + Sync>(
+    fg: &ImageBuffer<Rgb<u8>, I>,
+    alpha: &ImageBuffer<Luma<u8>, A>,
+    color: [u8; 3],
+) -> RgbImage {
     let w = fg.width() as usize;
     let mut out = RgbImage::new(fg.width(), fg.height());
     if w == 0 {
