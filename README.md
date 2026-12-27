@@ -2,7 +2,7 @@
 
 Web tách nền ảnh độ phân giải cao và xử lý ảnh hàng loạt. Phần chính viết bằng Rust, mô hình là BiRefNet_lite (ONNX, chỉ suy luận, không huấn luyện).
 
-- **Rust** (`crates/`): giải mã ảnh, tiền xử lý, suy luận ONNX Runtime, hậu xử lý (tinh chỉnh viền, khử viền màu), máy chủ web axum, CLI, thư viện Python (PyO3).
+- **Rust** (`crates/`): giải mã ảnh (cả ảnh RAW của máy ảnh), tiền xử lý, suy luận ONNX Runtime, hậu xử lý (tinh chỉnh viền, khử viền màu; tùy chọn tính trong không gian sáng tuyến tính), máy chủ web axum, CLI, thư viện Python (PyO3).
 - **Giao diện** (`web/`): React 19 + Vite + TailwindCSS 4 (cùng bộ công nghệ với ANPR). Bản build được nhúng vào binary Rust.
 
 ## Cấu trúc
@@ -10,7 +10,7 @@ Web tách nền ảnh độ phân giải cao và xử lý ảnh hàng loạt. Ph
 ```
 matteforge/
 ├── crates/
-│   ├── core/      decode, preprocess, infer, postprocess, pipeline, batch, metrics (+ benches/)
+│   ├── core/      decode, raw, color, preprocess, infer, postprocess, pipeline, batch, metrics (+ benches/)
 │   ├── server/    axum: /api/health, /api/remove, /api/mask, /api/batch + giao diện nhúng; chọn mô hình
 │   ├── cli/       matteforge run | eval | info | scaling
 │   └── py/        thư viện Python `matteforge` (PyO3 + maturin), xem crates/py/README.md
@@ -18,7 +18,8 @@ matteforge/
 ├── models/        *.onnx (không đưa lên git)
 ├── tools/         Python: xuất ONNX và mặt nạ tham chiếu (birefnet_torch.py), FP16 (convert_fp16.py),
 │                  bản Python để so sánh (py_pipeline.py, run_rembg.py), đo thư viện Python
-│                  (bench_binding.py), biểu đồ và báo cáo
+│                  (bench_binding.py), RAW so với rawpy (bench_raw.py), hồ sơ samply
+│                  (profile_job.py, profile_summary.py), biểu đồ và báo cáo
 ├── scripts/       wsl.sh (build / test / serve / demo / compare / export / info / bench),
 │                  experiments.sh (mọi phép đo trong báo cáo)
 └── docs/          BAO_CAO.md (báo cáo), results/ (số đo), figures/ (biểu đồ)
@@ -106,6 +107,11 @@ Khi sửa giao diện: chạy server như trên, rồi `cd web; npm run dev` và
 
 Mã lỗi: 400 thiếu/sai tham số, 413 file quá lớn, 422 file không phải ảnh hợp lệ, 503 chưa nạp mô hình.
 
+## Ảnh RAW và không gian sáng tuyến tính
+
+- **RAW** (feature `raw`, bật mặc định): CR2, NEF, ARW, DNG, PEF, ORF, RW2, RAF và các định dạng khác mà [rawloader](https://github.com/pedrocr/rawloader) đọc được. rawloader chỉ đọc dữ liệu cảm biến; phần hiện ảnh (mức đen/trắng, cân bằng trắng, nội suy màu 3×3 cho mọi CFA, ma trận màu của máy, gamma sRGB, hướng xoay) nằm ở `crates/core/src/raw.rs` và chạy song song theo dải hàng. Không có đường cong tông màu hay giảm nhiễu. CLI, API và `matteforge.decode` đều nhận RAW; giao diện web chưa cho chọn. rawloader dùng giấy phép LGPL-2.1: build với `--no-default-features --features bundled` để bỏ hẳn.
+- **Tuyến tính** (`--linear` cho CLI và server, `linear=True` trong Python): thu phóng, khử viền và ghép tính trên cường độ sáng thay vì trên giá trị sRGB, qua bảng tra (256 phần tử vào, 65.536 phần tử ra). Trên 470 ảnh DIS-VD mặt nạ không tốt hơn (IoU 0,7855 so với 0,7864) nên mặc định vẫn là sRGB; chế độ này có ích khi ghép lên nền mới.
+
 ## Thư viện Python
 
 `crates/py` đóng gói lõi thành mô-đun `matteforge` cho Python: ảnh vào là mảng NumPy (đọc tại chỗ, không sao chép), mọi lời gọi nhả GIL, chạy được trên CPython không GIL (3.14t, 3.15t). Chi tiết và ví dụ ở [crates/py/README.md](crates/py/README.md).
@@ -138,19 +144,31 @@ Máy đo: Ryzen 7 5800H (8 nhân/16 luồng), RTX 3060 Laptop 6 GB (driver 517.4
 
 | Cách chạy | Thời gian |
 |---|---|
-| Python (Pillow + NumPy + onnxruntime), CPU | 9,13 s |
-| rembg 2.0, cùng mô hình, không khử viền, CPU | 5,41 s |
-| **Rust, CPU** | **5,39 s** |
-| Rust, GPU FP32 | 2,49 s |
-| **Rust, GPU FP16 (mặc định khi có GPU)** | **0,88 s** |
-| Rust, GPU, mô hình 512 | 0,62 s |
+| Python (Pillow + NumPy + onnxruntime), CPU | 9,68 s |
+| rembg 2.0, cùng mô hình, không khử viền, CPU | 5,91 s |
+| **Rust, CPU** | **5,09 s** |
+| Rust, CPU, mô hình 512 | 1,29 s |
+| Rust, GPU FP32 | 2,03 s |
+| **Rust, GPU FP16 (mặc định khi có GPU)** | **0,45 s** |
+| Rust, GPU, mô hình 512 | 0,26 s |
 
-Từng bước trên ảnh 16 MP, Rust so với Pillow/NumPy: thu nhỏ 7,7 ms / 59 ms, phóng mặt nạ 6,8 / 62 ms, ghép RGBA 14 / 95 ms, ghép nền trắng 13 / 275 ms, khử viền màu 1,39 s / 11,5 s (nhanh hơn 6,6 - 20,7 lần).
+Từng bước trên ảnh 16 MP, Rust so với Pillow/NumPy: thu nhỏ 7,6 ms / 55 ms, phóng mặt nạ 6,7 / 62 ms, ghép RGBA 13,6 / 97 ms, ghép nền trắng 12,7 / 274 ms, khử viền màu 0,23 s / 11,2 s (nhanh hơn 7,1 - 49,6 lần). Khử viền màu gộp mỗi lượt lọc vào một lần quét ảnh theo dải dọc (khoảng 100 byte bộ nhớ mỗi điểm ảnh thay vì 600), nhanh hơn 6,2 lần so với cách lọc từng kênh, từng chiều.
 
 ### Số luồng và bộ nhớ
 
-- Các bước Rust: tăng tốc 1,73 / 2,85 / 3,32 / 3,03 lần với 2 / 4 / 8 / 16 luồng (giới hạn bởi băng thông RAM); suy luận ONNX Runtime trên CPU tương tự (2,9 lần với 8 luồng).
-- 200 ảnh liên tiếp, 2 ảnh đồng thời: RSS đỉnh 3,7 GB (CPU) và 5,4 GB (GPU), không tăng theo thời gian.
+- Các bước Rust (16 ảnh, 102 MP): tăng tốc 1,76 / 2,99 / 4,41 / 4,02 lần với 2 / 4 / 8 / 16 luồng; trần của CPU này đo bằng phép thử chỉ tính toán là 6,2 lần với 8 luồng. Suy luận ONNX Runtime trên CPU: 2,8 lần với 8 luồng.
+- 200 ảnh liên tiếp, 2 ảnh đồng thời: RSS đỉnh 4,2 GB cả CPU và GPU, không tăng theo thời gian.
+
+### Thư viện Python (ảnh 16 MP, CPython 3.14 / 3.15t không GIL)
+
+- Thu phóng + ánh xạ alpha + ghép lên nền (chỉ tiêu ≥ 10 lần của đề tài): nhanh hơn Pillow/NumPy 10,8 / 11,2 lần; ở chế độ tuyến tính 16,9 lần.
+- `ThreadPoolExecutor`, 32 ảnh 2048×1536, hậu xử lý mỗi ảnh một lõi: 1,9 / 3,3 / 5,3 / 6,4 lần với 2 / 4 / 8 / 16 luồng, như nhau trên 3.14 và 3.15t; GIL vẫn tắt trên 3.15t. Pillow/NumPy dừng ở 1,5 lần.
+- Một lời gọi qua ranh giới Python - Rust: 0,5 µs.
+
+### Ảnh RAW và hồ sơ samply
+
+- Giải mã 4 tệp RAW 16 - 24 MP (Canon CR2, Sony ARW, Pentax DNG, Nikon NEF, mẫu CC0 từ raw.pixls.us, không có trong kho mã): 0,29 - 0,52 s, nhanh hơn rawpy (LibRaw, nội suy song tuyến tính) 2,0 - 5,0 lần.
+- samply trên một tác vụ Python 3.15t (đọc RAW, `Engine.remove`, hậu xử lý 8 luồng): suy luận ONNX Runtime 78,1%, khử viền màu 17,8%, hiện ảnh RAW 1,4%, thu phóng 0,7%, ghép 0,6%, mã Python và NumPy 0,2%.
 
 ### Đã thử, không dùng
 
@@ -175,6 +193,6 @@ python tools/build_report.py docs/BAO_CAO.md report/BAO_CAO.docx --figures repor
 ## Việc tiếp theo
 
 1. Chạy theo ô (tiling) cho ảnh rất lớn để giữ chi tiết mảnh.
-2. Khử viền màu chỉ trên dải viền của mặt nạ (hiện chiếm phần lớn thời gian khi chạy GPU).
+2. Khử viền màu chỉ trên dải viền của mặt nạ (phần Rust lớn nhất trong hồ sơ samply).
 3. Đánh giá trên ảnh chân dung (P3M-10k).
-4. Mở rộng: đọc ảnh RAW.
+4. Hiện ảnh RAW tốt hơn (đường cong tông màu, giảm nhiễu) và cho chọn RAW trên giao diện web.
