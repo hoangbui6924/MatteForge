@@ -1,0 +1,25 @@
+[build-system]
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
+
+[project]
+name = "matteforge"
+description = "Tách nền ảnh độ phân giải cao (BiRefNet_lite, ONNX Runtime) trên mảng NumPy, lõi viết bằng Rust"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["numpy>=2"]
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Free Threading :: 3 - Stable",
+    "Topic :: Multimedia :: Graphics",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pillow>=11"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "matteforge._native"

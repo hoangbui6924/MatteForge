@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/server", "crates/cli"]
+members = ["crates/core", "crates/server", "crates/cli", "crates/py"]
+# crates/py (the Python extension) is built with maturin; plain `cargo build` / `cargo test`
+# skip it so they need no Python installation
+default-members = ["crates/core", "crates/server", "crates/cli"]
 
 [workspace.package]
 version = "0.1.0"

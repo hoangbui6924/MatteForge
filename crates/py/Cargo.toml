@@ -1,0 +1,31 @@
+[package]
+name = "matteforge-py"
+description = "Python binding (PyO3): background removal on NumPy arrays, GIL released while Rust works"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Built with maturin (see pyproject.toml), not with a plain `cargo build`: the workspace leaves
+# this crate out of its default members so `cargo build` / `cargo test` need no Python.
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+default = ["bundled"]
+# same choices as the core crate (see crates/core/Cargo.toml)
+bundled = ["matteforge-core/bundled"]
+cuda = ["matteforge-core/cuda"]
+load-dynamic = ["matteforge-core/load-dynamic"]
+
+[dependencies]
+matteforge-core = { path = "../core", default-features = false }
+numpy = "0.30"
+rayon = "1.12"
+# abi3 + abi3t: one wheel for every CPython >= 3.10 with the GIL (abi3) when built with 3.10-3.14,
+# one wheel for every CPython >= 3.15 including the free-threaded build (abi3t, PEP 803) when
+# built with 3.15
+pyo3 = { version = "0.30.1", features = ["abi3-py310", "abi3t-py315"] }

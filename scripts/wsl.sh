@@ -71,10 +71,10 @@ fi
 
 case "${1:-}" in
   build)
-    cargo build --release --workspace "${FEATURES[@]}"
+    cargo build --release "${FEATURES[@]}"
     ;;
   test)
-    cargo test --workspace
+    cargo test
     ;;
   serve)
     cargo build --release -p matteforge-server "${FEATURES[@]}"

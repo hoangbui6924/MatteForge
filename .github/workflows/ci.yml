@@ -19,9 +19,31 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      # --workspace includes crates/py (clippy only checks it, so the runner's python3 is enough)
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # the model is not in the repository: tests that need it skip themselves
-      - run: cargo test --workspace
+      # the model is not in the repository: tests that need it skip themselves.
+      # Default members only: the Python extension is tested by the job below.
+      - run: cargo test
+
+  python:
+    name: python binding (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.14: abi3 wheel with the GIL; 3.15t: abi3t wheel on free-threaded CPython
+        python: ["3.14", "3.15t"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python ${{ matrix.python }}
+      - run: uv pip install "maturin>=1.17,<2" numpy pillow pytest
+      - run: uv run maturin develop --uv --release
+        working-directory: crates/py
+      # the engine tests skip themselves without a model
+      - run: uv run pytest crates/py/tests -q
 
   supply-chain:
     name: cargo-audit, cargo-deny

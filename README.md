@@ -2,7 +2,7 @@
 
 Web tách nền ảnh độ phân giải cao và xử lý ảnh hàng loạt. Phần chính viết bằng Rust, mô hình là BiRefNet_lite (ONNX, chỉ suy luận, không huấn luyện).
 
-- **Rust** (`crates/`): giải mã ảnh, tiền xử lý, suy luận ONNX Runtime, hậu xử lý (tinh chỉnh viền, khử viền màu), máy chủ web axum, CLI.
+- **Rust** (`crates/`): giải mã ảnh, tiền xử lý, suy luận ONNX Runtime, hậu xử lý (tinh chỉnh viền, khử viền màu), máy chủ web axum, CLI, thư viện Python (PyO3).
 - **Giao diện** (`web/`): React 19 + Vite + TailwindCSS 4 (cùng bộ công nghệ với ANPR). Bản build được nhúng vào binary Rust.
 
 ## Cấu trúc
@@ -12,11 +12,13 @@ matteforge/
 ├── crates/
 │   ├── core/      decode, preprocess, infer, postprocess, pipeline, batch, metrics (+ benches/)
 │   ├── server/    axum: /api/health, /api/remove, /api/mask, /api/batch + giao diện nhúng; chọn mô hình
-│   └── cli/       matteforge run | eval | info | scaling
+│   ├── cli/       matteforge run | eval | info | scaling
+│   └── py/        thư viện Python `matteforge` (PyO3 + maturin), xem crates/py/README.md
 ├── web/           React + Vite (npm run build -> web/dist, được nhúng vào server)
 ├── models/        *.onnx (không đưa lên git)
 ├── tools/         Python: xuất ONNX và mặt nạ tham chiếu (birefnet_torch.py), FP16 (convert_fp16.py),
-│                  bản Python để so sánh (py_pipeline.py, run_rembg.py), biểu đồ và báo cáo
+│                  bản Python để so sánh (py_pipeline.py, run_rembg.py), đo thư viện Python
+│                  (bench_binding.py), biểu đồ và báo cáo
 ├── scripts/       wsl.sh (build / test / serve / demo / compare / export / info / bench),
 │                  experiments.sh (mọi phép đo trong báo cáo)
 └── docs/          BAO_CAO.md (báo cáo), results/ (số đo), figures/ (biểu đồ)
@@ -104,6 +106,20 @@ Khi sửa giao diện: chạy server như trên, rồi `cd web; npm run dev` và
 
 Mã lỗi: 400 thiếu/sai tham số, 413 file quá lớn, 422 file không phải ảnh hợp lệ, 503 chưa nạp mô hình.
 
+## Thư viện Python
+
+`crates/py` đóng gói lõi thành mô-đun `matteforge` cho Python: ảnh vào là mảng NumPy (đọc tại chỗ, không sao chép), mọi lời gọi nhả GIL, chạy được trên CPython không GIL (3.14t, 3.15t). Chi tiết và ví dụ ở [crates/py/README.md](crates/py/README.md).
+
+```bash
+# trong WSL, trong một virtualenv có numpy
+pip install "maturin>=1.17,<2"
+cd crates/py && maturin develop --release && cd ../..
+pytest crates/py/tests
+python -c "import matteforge, numpy as np; e = matteforge.Engine('models/BiRefNet_lite.onnx'); print(e)"
+```
+
+`cargo build` / `cargo test` ở thư mục gốc bỏ qua crate này (không cần Python); `cargo clippy --workspace` vẫn kiểm tra nó.
+
 ## Số đo
 
 Máy đo: Ryzen 7 5800H (8 nhân/16 luồng), RTX 3060 Laptop 6 GB (driver 517.48), WSL 2 với 7,4 GB RAM. Chi tiết, biểu đồ và cách đo: [docs/BAO_CAO.md](docs/BAO_CAO.md) (Chương 4) và [docs/results/summary.md](docs/results/summary.md); chạy lại mọi phép đo bằng `bash scripts/experiments.sh all` trong WSL.
@@ -161,4 +177,4 @@ python tools/build_report.py docs/BAO_CAO.md report/BAO_CAO.docx --figures repor
 1. Chạy theo ô (tiling) cho ảnh rất lớn để giữ chi tiết mảnh.
 2. Khử viền màu chỉ trên dải viền của mặt nạ (hiện chiếm phần lớn thời gian khi chạy GPU).
 3. Đánh giá trên ảnh chân dung (P3M-10k).
-4. Mở rộng: thư viện Python bằng PyO3, đọc ảnh RAW.
+4. Mở rộng: đọc ảnh RAW.

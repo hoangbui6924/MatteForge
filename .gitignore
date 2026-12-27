@@ -7,3 +7,5 @@ __pycache__/
 *.pyc
 # report build output, DIS5K example figures (licence: no redistribution), cover details
 /report/
+# Python extension built in place by `maturin develop`
+/crates/py/python/matteforge/*.so
