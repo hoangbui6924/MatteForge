@@ -90,7 +90,8 @@ pub fn estimate_foreground_in<I: Pixels, A: Pixels>(
         return RgbImage::new(img.width(), img.height());
     }
     let (pixels, a) = (&img.as_raw()[..w * h * 3], &alpha.as_raw()[..w * h]);
-    // pass 1 starts from F = B = I and keeps both estimates: [F r, F g, F b, B r, B g, B b]
+    // pass 1 starts from F = B = I and keeps both estimates: [F r, F g, F b, B r, B g, B b],
+    // left in its strips (the second pass reads them there: no full-size copy)
     let first = fusion_pass(
         &FromImage(pixels, lut),
         (pixels, lut),
@@ -105,7 +106,7 @@ pub fn estimate_foreground_in<I: Pixels, A: Pixels>(
     );
     // pass 2 refines F only and writes the final 8-bit color
     let fg = fusion_pass(
-        &Estimates(&first),
+        &first,
         (pixels, lut),
         a,
         (w, h),
@@ -120,7 +121,7 @@ pub fn estimate_foreground_in<I: Pixels, A: Pixels>(
             }
         },
     );
-    RgbImage::from_raw(img.width(), img.height(), fg).expect("w * h * 3 bytes")
+    RgbImage::from_raw(img.width(), img.height(), fg.into_image()).expect("w * h * 3 bytes")
 }
 
 /// [`estimate_foreground`] with the radii the pipeline uses, scaled to the image: 1/40 and
@@ -153,10 +154,10 @@ const UNIT: [f32; 256] = {
     t
 };
 
-/// Where a fusion pass reads the current foreground and background estimates of pixel `k`
-/// (row-major index), each channel in 0..=1.
+/// Where a fusion pass reads the current foreground and background estimates of pixel
+/// (`x`, `y`), whose row-major index is `k`; each channel in 0..=1.
 trait Estimate: Sync {
-    fn at(&self, k: usize) -> ([f32; 3], [f32; 3]);
+    fn at(&self, y: usize, x: usize, k: usize) -> ([f32; 3], [f32; 3]);
 }
 
 /// First pass: both estimates are the image itself, read through a byte -> 0..=1 table.
@@ -164,20 +165,54 @@ struct FromImage<'a>(&'a [u8], &'a [f32; 256]);
 
 impl Estimate for FromImage<'_> {
     #[inline]
-    fn at(&self, k: usize) -> ([f32; 3], [f32; 3]) {
+    fn at(&self, _y: usize, _x: usize, k: usize) -> ([f32; 3], [f32; 3]) {
         let (p, lut) = (&self.0[k * 3..k * 3 + 3], self.1);
         let i = [lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]];
         (i, i)
     }
 }
 
-/// Second pass: the six floats per pixel the first pass wrote.
-struct Estimates<'a>(&'a [f32]);
+/// Output of a fusion pass: `per_px` values per pixel, kept in the vertical strips that
+/// computed them (strip `i` holds columns `i * width ..`, row-major inside the strip).
+struct Strips<O> {
+    width: usize,
+    height: usize,
+    per_px: usize,
+    parts: Vec<Vec<O>>,
+}
 
-impl Estimate for Estimates<'_> {
+impl<O: Copy + Default + Send + Sync> Strips<O> {
+    /// Row-major image (one strip: no copy).
+    fn into_image(mut self) -> Vec<O> {
+        if self.parts.len() == 1 {
+            return self.parts.pop().unwrap_or_default();
+        }
+        let total: usize = self.parts.iter().map(Vec::len).sum();
+        let row_len = total / self.height.max(1);
+        let mut out = vec![O::default(); total];
+        out.par_chunks_mut(row_len.max(1))
+            .enumerate()
+            .for_each(|(y, row)| {
+                let mut at = 0;
+                for part in &self.parts {
+                    let len = part.len() / self.height;
+                    row[at..at + len].copy_from_slice(&part[y * len..(y + 1) * len]);
+                    at += len;
+                }
+            });
+        out
+    }
+}
+
+/// Second pass: the six floats per pixel the first pass wrote, read in its strips.
+impl Estimate for Strips<f32> {
     #[inline]
-    fn at(&self, k: usize) -> ([f32; 3], [f32; 3]) {
-        let p = &self.0[k * 6..k * 6 + 6];
+    fn at(&self, y: usize, x: usize, _k: usize) -> ([f32; 3], [f32; 3]) {
+        let s = x / self.width;
+        let part = &self.parts[s];
+        let w = part.len() / (self.height * self.per_px);
+        let i = (y * w + x - s * self.width) * self.per_px;
+        let p = &part[i..i + 6];
         ([p[0], p[1], p[2]], [p[3], p[4], p[5]])
     }
 }
@@ -193,7 +228,7 @@ const CH: usize = 7;
 /// `per_px` output values of a pixel.
 ///
 /// The image is cut into vertical strips, one per thread of the current rayon pool (a single
-/// strip, written in place, when the caller runs on a one-thread pool).
+/// strip when the caller runs on a one-thread pool); the result stays in those strips.
 #[allow(clippy::too_many_arguments)]
 fn fusion_pass<E: Estimate, O: Copy + Default + Send + Sync>(
     est: &E,
@@ -203,37 +238,25 @@ fn fusion_pass<E: Estimate, O: Copy + Default + Send + Sync>(
     r: usize,
     per_px: usize,
     emit: impl Fn(&mut [O], [f32; 3], [f32; 3]) + Sync,
-) -> Vec<O> {
+) -> Strips<O> {
     // strips narrower than 64 pixels would spend most of their time on the halo
     let n = rayon::current_num_threads().clamp(1, w.div_ceil(64));
     let sw = w.div_ceil(n);
-    let strips: Vec<(usize, Vec<O>)> = (0..w)
+    let parts: Vec<Vec<O>> = (0..w)
         .step_by(sw)
         .collect::<Vec<_>>()
         .into_par_iter()
         .map(|x0| {
             let x1 = (x0 + sw).min(w);
-            let out = fusion_strip(est, img, alpha, (w, h), r, (x0, x1), per_px, &emit);
-            (x0, out)
+            fusion_strip(est, img, alpha, (w, h), r, (x0, x1), per_px, &emit)
         })
         .collect();
-    if strips.len() == 1 {
-        return strips
-            .into_iter()
-            .next()
-            .map(|(_, s)| s)
-            .unwrap_or_default();
+    Strips {
+        width: sw,
+        height: h,
+        per_px,
+        parts,
     }
-    let mut out = vec![O::default(); w * h * per_px];
-    out.par_chunks_mut(w * per_px)
-        .enumerate()
-        .for_each(|(y, row)| {
-            for (x0, strip) in &strips {
-                let len = strip.len() / h;
-                row[x0 * per_px..x0 * per_px + len].copy_from_slice(&strip[y * len..(y + 1) * len]);
-            }
-        });
-    out
 }
 
 /// [`fusion_pass`] for the columns `x0..x1`. A running sum per column and channel moves down
@@ -315,14 +338,10 @@ fn row_means<E: Estimate>(
     let (xs, xe) = (x0.saturating_sub(r), (x1 + r).min(w));
     let mut acc = [0.0f64; CH];
     prefix[..CH].fill(0.0);
-    for (dst, k) in prefix[CH..]
-        .as_chunks_mut::<CH>()
-        .0
-        .iter_mut()
-        .zip(y * w + xs..y * w + xe)
-    {
+    for (dst, x) in prefix[CH..].as_chunks_mut::<CH>().0.iter_mut().zip(xs..xe) {
+        let k = y * w + x;
         let a = UNIT[alpha[k] as usize];
-        let (f, b) = est.at(k);
+        let (f, b) = est.at(y, x, k);
         let v = [
             f[0] * a,
             f[1] * a,
@@ -622,7 +641,7 @@ mod tests {
 
     #[test]
     fn fused_foreground_matches_naive_formula() {
-        let (img, alpha) = noisy_scene(53, 37);
+        let (img, alpha) = noisy_scene(300, 37); // wide enough for four 75-pixel strips
         let want = naive_foreground(&img, &alpha, 9, 2);
         // one strip (single-thread pool) and several strips (four threads) give the same image
         for threads in [1, 4] {
