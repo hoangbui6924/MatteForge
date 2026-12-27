@@ -188,7 +188,9 @@ python tools/make_figures.py && python tools/make_diagrams.py
 python tools/build_report.py docs/BAO_CAO.md report/BAO_CAO.docx --figures report/figures --meta report/meta.txt
 ```
 
-`report/` không đưa lên git: hình có ảnh DIS5K (giấy phép không cho phân phối lại, kể cả ảnh đã xử lý) do `scripts/experiments.sh examples` tạo, ảnh chụp giao diện, và `report/meta.txt` (thông tin trang bìa, ghi đè phần đầu của BAO_CAO.md).
+Báo cáo được dựng trên khuôn `report/template.docx` (một báo cáo mẫu theo đúng thể thức của trường: hai trang bìa có khung và logo, lời cảm ơn, mục lục, danh sách ký hiệu, hình, bảng, rồi lời mở đầu đánh số trang La Mã và các chương đánh số từ 1; đặt khác bằng `--template`). Bộ dựng giữ hai trang bìa và các kiểu chữ của khuôn, thay toàn bộ nội dung. Cần chạy ở nơi có `python-docx`, LibreOffice (`soffice`) và `pdftotext` (trong WSL): bộ dựng xuất thử ra PDF để lấy số trang cho mục lục và các danh sách, rồi in số trang phần chính (Chương 1 đến hết Tài liệu tham khảo) và phần Phụ lục.
+
+`report/` không đưa lên git: khuôn `template.docx` (có thông tin cá nhân), hình có ảnh DIS5K (giấy phép không cho phân phối lại, kể cả ảnh đã xử lý) do `scripts/experiments.sh examples` tạo, ảnh chụp giao diện, và `report/meta.txt` (thông tin trang bìa, ghi đè phần đầu của BAO_CAO.md).
 
 ## Việc tiếp theo
 
