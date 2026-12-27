@@ -1,0 +1,102 @@
+{
+  "samples": 266462,
+  "steps": {
+    "Suy luận ONNX Runtime": 78.07,
+    "Khử viền màu": 17.84,
+    "Hiện ảnh RAW (demosaic, màu)": 1.38,
+    "Khác (hệ thống, chờ luồng)": 1.05,
+    "Thu phóng (fast_image_resize)": 0.73,
+    "Ghép alpha, chỉnh mặt nạ": 0.56,
+    "Đọc tệp, NumPy, Python": 0.23,
+    "Giải mã RAW (rawloader)": 0.14
+  },
+  "libraries": {
+    "_native.abi3t-x86_64-linux-gnu.so": 87.19,
+    "libc.so.6": 12.16,
+    "libscipy_openblas64_-4b78795a.so": 0.43,
+    "libstdc++.so.6.0.35": 0.09,
+    "python3.15t": 0.07,
+    "?": 0.04,
+    "ld-linux-x86-64.so.2": 0.02,
+    "_multiarray_umath.cpython-315t-x86_64-linux-gnu.so": 0.0,
+    "libm.so.6": 0.0,
+    "[vdso]": 0.0
+  },
+  "top_functions": [
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "MlasGemmFloatKernelFma3",
+      "percent": 21.28
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "onnxruntime::GridSample<float>::Compute(onnxruntime::OpKernelContext*) const::{lambda(long)#1}::operator()(long) const",
+      "percent": 9.57
+    },
+    {
+      "lib": "libc.so.6",
+      "name": "fun_197c40",
+      "percent": 8.85
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "MlasConvNchwcFloatKernelFma3",
+      "percent": 8.39
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<usize>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<alloc::vec::Vec<f32>>, matteforge_core::postprocess::fusion_pass<matteforge_core::postprocess::FromImage, f32, matteforge_core::postprocess::estimate_foreground_in<alloc::borrow::Cow<[u8]>, alloc::vec::Vec<u8>>::{closure#0}>::{closure#0}>>",
+      "percent": 6.5
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "onnxruntime::Mul<float>::Compute(onnxruntime::OpKernelContext*) const::{lambda(onnxruntime::BroadcastHelper&)#3}::__invoke(onnxruntime::BroadcastHelper&)",
+      "percent": 5.1
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "matteforge_core::postprocess::row_means::<matteforge_core::postprocess::Strips<f32>>",
+      "percent": 3.58
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "matteforge_core::postprocess::row_means::<matteforge_core::postprocess::FromImage>",
+      "percent": 3.58
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "MlasConvPointwiseFloatKernelFma3",
+      "percent": 3.47
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<usize>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<alloc::vec::Vec<u8>>, matteforge_core::postprocess::fusion_pass<matteforge_core::postprocess::Strips<f32>, u8, matteforge_core::postprocess::estimate_foreground_in<alloc::borrow::Cow<[u8]>, alloc::vec::Vec<u8>>::{closure#1}>::{closure#0}>>",
+      "percent": 3.42
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "MlasReorderInputNchw(float const*, float*, unsigned long, unsigned long)",
+      "percent": 2.37
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "MlasConvPointwiseFloatKernelAvx",
+      "percent": 2.17
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "onnxruntime::Add<float>::Compute(onnxruntime::OpKernelContext*) const::{lambda(onnxruntime::BroadcastHelper&)#3}::__invoke(onnxruntime::BroadcastHelper&)",
+      "percent": 2.16
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "MlasSgemmCopyPackB(float*, float const*, unsigned long, unsigned long, unsigned long)",
+      "percent": 1.47
+    },
+    {
+      "lib": "_native.abi3t-x86_64-linux-gnu.so",
+      "name": "onnxruntime::concurrency::SpinPause()",
+      "percent": 1.44
+    }
+  ]
+}

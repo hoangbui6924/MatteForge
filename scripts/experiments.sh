@@ -15,8 +15,13 @@
 #   binding    Python binding (crates/py): 16 MP steps (sRGB and linear light, and the KPI
 #              step resize + color mapping + compositing), ThreadPoolExecutor scaling on
 #              CPython 3.14 (GIL) and 3.15t (free-threaded), whole cut-out per image
+#   linear     sRGB vs linear-light preprocessing: masks of all 470 DIS-VD images (GPU, FP16)
+#              scored against the ground truth and against each other
 #   raw        camera RAW files (../data/raw, from raw.pixls.us, CC0): decoding against rawpy,
 #              then the CLI cutting them out
+#   profile    samply profile of a Python 3.15t batch job (RAW decode, Engine.remove, 8-thread
+#              post-processing), summarized by step and library; needs samply, a symbolized
+#              build of the extension and kernel.perf_event_paranoid <= 1
 #
 # Needs: release builds (scripts/wsl.sh build, with and without CPU_ONLY), ~/torch (PyTorch
 # reference), ~/pybench (Pillow, NumPy, onnxruntime, rembg), DIS5K in ../data/DIS5K.
@@ -232,6 +237,19 @@ step_binding() {
   "$PY" tools/bench_binding.py engine "$W/sets/vd20/im" --model "$M1024" --json "$o/engine_cpu.json"
 }
 
+step_linear() {
+  local o="$R/linear" d="$DATA/DIS-VD"
+  mkdir -p "$o"
+  for mode in srgb linear; do
+    local flag=()
+    [[ $mode == linear ]] && flag=(--linear)
+    rm -rf "$W/lin/$mode"
+    gpu run "$d/im" "$W/lin/$mode" --mask --jobs 1 --gpu --model "$MFP16" "${flag[@]}" | tail -1
+    echo "== $mode vs GT"; ev "$W/lin/$mode" "$d/gt" "$o/${mode}_vs_gt.json"
+  done
+  echo "== linear vs sRGB"; ev "$W/lin/linear" "$W/lin/srgb" "$o/linear_vs_srgb.json"
+}
+
 step_raw() {
   local o="$R/raw" d="${RAW_DIR:-$ROOT/../data/raw}"
   mkdir -p "$o"
@@ -242,6 +260,18 @@ step_raw() {
   cpu run "$d" "$W/raw_out" --jobs 1 --bg white --model "$M1024" --csv "$o/cli_cpu.csv" | tail -1
 }
 
+step_profile() {
+  local o="$R/profile" p="$W/prof" d="${RAW_DIR:-$ROOT/../data/raw}"
+  mkdir -p "$o" "$p"
+  (cd crates/py && VIRTUAL_ENV="$HOME/py315t" CARGO_TARGET_DIR="$HOME/matteforge-target-prof" \
+    CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
+    PATH="$HOME/pybench/bin:$PATH" maturin develop --uv --release | tail -1)
+  rm -f "$p"/prof*
+  samply record --save-only --unstable-presymbolicate -o "$p/prof.json.gz" -- \
+    "$PYT" -X perf tools/profile_job.py "$d" --model "$M1024"
+  "$PY" tools/profile_summary.py "$p/prof.json.gz" --json "$o/samply_summary.json" | tee "$o/samply_summary.txt"
+}
+
 # rembg reuses $U2NET_HOME/birefnet-general-lite.onnx without a checksum: link our export
 # there so rembg runs the same network (its default download is the official export, which
 # with rembg's defaults ran out of this machine's 7.6 GB after one image)
@@ -249,7 +279,7 @@ mkdir -p "$W/u2net_self"
 ln -sfn "$M1024" "$W/u2net_self/birefnet-general-lite.onnx"
 
 steps=("$@")
-[[ ${#steps[@]} -eq 0 ]] && { sed -n '2,16p' "$0"; exit 1; }
+[[ ${#steps[@]} -eq 0 ]] && { sed -n '2,25p' "$0"; exit 1; }
 [[ "${steps[0]}" == all ]] && steps=(env fidelity variants speed micro scaling rss fulleval examples)
 for s in "${steps[@]}"; do
   echo "######## $s"

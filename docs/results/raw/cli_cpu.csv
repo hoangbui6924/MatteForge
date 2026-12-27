@@ -1,0 +1,5 @@
+name,width,height,decode_ms,preprocess_ms,infer_ms,postprocess_ms,encode_ms,total_ms
+5G4A9394.CR2,5794,3868,379.3,14.6,5436.2,479.6,41.9,6351.5
+_DSC1066.ARW,6022,4024,219.5,12.5,5425.8,625.6,15.4,6298.8
+_MAR0543.DNG,4992,3284,231.5,13.7,5795.0,358.1,39.1,6437.4
+lossless_compressed_14_bit.NEF,6032,4032,327.5,15.8,5741.7,630.1,58.5,6773.6

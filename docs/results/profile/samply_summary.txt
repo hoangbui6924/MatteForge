@@ -1,0 +1,38 @@
+266462 mẫu (1 mẫu = 1 ms CPU của một luồng)
+
+Theo bước:
+  Suy luận ONNX Runtime                 78.1 %
+  Khử viền màu                          17.8 %
+  Hiện ảnh RAW (demosaic, màu)           1.4 %
+  Khác (hệ thống, chờ luồng)             1.0 %
+  Thu phóng (fast_image_resize)          0.7 %
+  Ghép alpha, chỉnh mặt nạ               0.6 %
+  Đọc tệp, NumPy, Python                 0.2 %
+  Giải mã RAW (rawloader)                0.1 %
+
+Theo thư viện (hàm lá):
+  _native.abi3t-x86_64-linux-gnu.so             87.2 %
+  libc.so.6                                     12.2 %
+  libscipy_openblas64_-4b78795a.so               0.4 %
+  libstdc++.so.6.0.35                            0.1 %
+  python3.15t                                    0.1 %
+  ?                                              0.0 %
+  ld-linux-x86-64.so.2                           0.0 %
+  _multiarray_umath.cpython-315t-x86_64-linux-gnu.so   0.0 %
+
+Hàm nóng nhất (thời gian tự thân):
+   21.3 %  MlasGemmFloatKernelFma3  [_native.abi3t-x86_64-linux-gnu.so]
+    9.6 %  onnxruntime::GridSample<float>::Compute(onnxruntime::OpKernelContext*) const::{lambda(long  [_native.abi3t-x86_64-linux-gnu.so]
+    8.9 %  fun_197c40  [libc.so.6]
+    8.4 %  MlasConvNchwcFloatKernelFma3  [_native.abi3t-x86_64-linux-gnu.so]
+    6.5 %  rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<usize>  [_native.abi3t-x86_64-linux-gnu.so]
+    5.1 %  onnxruntime::Mul<float>::Compute(onnxruntime::OpKernelContext*) const::{lambda(onnxruntime  [_native.abi3t-x86_64-linux-gnu.so]
+    3.6 %  matteforge_core::postprocess::row_means::<matteforge_core::postprocess::Strips<f32>>  [_native.abi3t-x86_64-linux-gnu.so]
+    3.6 %  matteforge_core::postprocess::row_means::<matteforge_core::postprocess::FromImage>  [_native.abi3t-x86_64-linux-gnu.so]
+    3.5 %  MlasConvPointwiseFloatKernelFma3  [_native.abi3t-x86_64-linux-gnu.so]
+    3.4 %  rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<usize>  [_native.abi3t-x86_64-linux-gnu.so]
+    2.4 %  MlasReorderInputNchw(float const*, float*, unsigned long, unsigned long)  [_native.abi3t-x86_64-linux-gnu.so]
+    2.2 %  MlasConvPointwiseFloatKernelAvx  [_native.abi3t-x86_64-linux-gnu.so]
+    2.2 %  onnxruntime::Add<float>::Compute(onnxruntime::OpKernelContext*) const::{lambda(onnxruntime  [_native.abi3t-x86_64-linux-gnu.so]
+    1.5 %  MlasSgemmCopyPackB(float*, float const*, unsigned long, unsigned long, unsigned long)  [_native.abi3t-x86_64-linux-gnu.so]
+    1.4 %  onnxruntime::concurrency::SpinPause()  [_native.abi3t-x86_64-linux-gnu.so]

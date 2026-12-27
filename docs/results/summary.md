@@ -22,64 +22,64 @@
 
 | Bước | Rust (ms) | Python PIL/NumPy (ms) | Rust nhanh hơn |
 |---|---|---|---|
-| Thu nhỏ 16 MP -> 1024 | 7.7 | 59.3 | x7.7 |
-| Thu nhỏ + chuẩn hóa tensor | 9.5 | 84.7 | x8.9 |
-| Phóng mặt nạ 1024 -> 16 MP | 6.8 | 61.9 | x9.1 |
-| Ghép RGBA | 14.4 | 95.1 | x6.6 |
-| Ghép lên nền trắng | 13.3 | 275.0 | x20.7 |
-| Khử viền màu | 1 390.2 | 11 488.6 | x8.3 |
+| Thu nhỏ 16 MP -> 1024 | 7.6 | 55.1 | x7.2 |
+| Thu nhỏ + chuẩn hóa tensor | 9.4 | 97.2 | x10.3 |
+| Phóng mặt nạ 1024 -> 16 MP | 6.7 | 61.6 | x9.2 |
+| Ghép RGBA | 13.6 | 96.7 | x7.1 |
+| Ghép lên nền trắng | 12.7 | 273.5 | x21.5 |
+| Khử viền màu | 226.6 | 11 232.0 | x49.6 |
 
 ## Tối ưu hậu xử lý: Rust trước và sau (ảnh 16 MP)
 
 | Bước | Trước (ms) | Sau (ms) | Thay đổi |
 |---|---|---|---|
-| Thu nhỏ 16 MP -> 1024 | 8.5 | 7.7 | x1.10 |
-| Thu nhỏ + chuẩn hóa tensor | 10.0 | 9.5 | x1.05 |
-| Phóng mặt nạ 1024 -> 16 MP | 24.4 | 6.8 | x3.59 |
-| Ghép RGBA | 42.2 | 14.4 | x2.93 |
-| Ghép lên nền trắng | 39.0 | 13.3 | x2.93 |
-| Khử viền màu | 1 404.9 | 1 390.2 | x1.01 |
+| Thu nhỏ 16 MP -> 1024 | 8.5 | 7.6 | x1.11 |
+| Thu nhỏ + chuẩn hóa tensor | 10.0 | 9.4 | x1.06 |
+| Phóng mặt nạ 1024 -> 16 MP | 24.4 | 6.7 | x3.63 |
+| Ghép RGBA | 42.2 | 13.6 | x3.10 |
+| Ghép lên nền trắng | 39.0 | 12.7 | x3.06 |
+| Khử viền màu | 1 404.9 | 226.6 | x6.20 |
 
 ## Thời gian cả pipeline mỗi ảnh (20 ảnh DIS-VD, trung vị, ms; tách nền + khử viền + PNG)
 
 | Cách chạy | Giải mã | Tiền xử lý | Suy luận | Hậu xử lý | Mã hóa PNG | Tổng |
 |---|---|---|---|---|---|---|
-| Rust, CPU, 1024 | 17 | 6 | 4 902 | 391 | 16 | 5 392 |
-| Python (PIL + NumPy + onnxruntime), CPU, 1024 | 24 | 49 | 5 711 | 3 072 | 168 | 9 128 |
+| Rust, CPU, 1024 | 17 | 7 | 5 022 | 88 | 16 | 5 087 |
+| Python (PIL + NumPy + onnxruntime), CPU, 1024 | 25 | 51 | 6 088 | 3 078 | 168 | 9 682 |
 | Rust, CPU, 1024, không khử viền | 17 | 7 | 5 434 | 12 | 45 | 5 496 |
 | Python, CPU, 1024, không khử viền | 24 | 50 | 6 149 | 71 | 406 | 6 739 |
-| rembg 2.0 (cùng mô hình, không khử viền), CPU, 1024 | - | - | - | - | - | 5 408 |
-| Rust, CPU, 512 | 17 | 4 | 1 189 | 490 | 15 | 1 704 |
-| Rust, GPU CUDA, 1024 FP32 | 16 | 7 | 1 911 | 543 | 15 | 2 491 |
-| Rust, GPU CUDA, 1024 FP16 | 17 | 7 | 329 | 517 | 16 | 880 |
-| Rust, GPU CUDA, 512 | 17 | 4 | 135 | 439 | 14 | 616 |
+| rembg 2.0 (cùng mô hình, không khử viền), CPU, 1024 | - | - | - | - | - | 5 909 |
+| Rust, CPU, 512 | 17 | 4 | 1 147 | 84 | 17 | 1 291 |
+| Rust, GPU CUDA, 1024 FP32 | 18 | 6 | 1 903 | 80 | 16 | 2 025 |
+| Rust, GPU CUDA, 1024 FP16 | 17 | 6 | 329 | 76 | 16 | 446 |
+| Rust, GPU CUDA, 512 | 18 | 4 | 135 | 86 | 15 | 262 |
 
 ## Tăng tốc theo số luồng, các bước Rust (16 ảnh, 102 MP)
 
 | Số luồng | Thời gian (s) | Ảnh/giây | Tăng tốc |
 |---|---|---|---|
-| 1 | 23.27 | 0.69 | x1.00 |
-| 2 | 13.43 | 1.19 | x1.73 |
-| 4 | 8.16 | 1.96 | x2.85 |
-| 8 | 7.01 | 2.28 | x3.32 |
-| 16 | 7.68 | 2.08 | x3.03 |
+| 1 | 8.93 | 1.79 | x1.00 |
+| 2 | 5.08 | 3.15 | x1.76 |
+| 4 | 2.99 | 5.36 | x2.99 |
+| 8 | 2.03 | 7.90 | x4.41 |
+| 16 | 2.22 | 7.20 | x4.02 |
 
 ## Suy luận ONNX Runtime trên CPU theo số luồng (5 ảnh, trung vị)
 
 | Số luồng | Suy luận (ms) | Tăng tốc |
 |---|---|---|
-| 1 | 13 918 | x1.00 |
-| 2 | 8 206 | x1.70 |
-| 4 | 5 497 | x2.53 |
-| 8 | 4 777 | x2.91 |
-| 16 | 4 976 | x2.80 |
+| 1 | 14 484 | x1.00 |
+| 2 | 8 241 | x1.76 |
+| 4 | 5 936 | x2.44 |
+| 8 | 5 214 | x2.78 |
+| 16 | 5 329 | x2.72 |
 
 ## RAM khi xử lý 200 ảnh liên tiếp (DIS-TE, 2 ảnh đồng thời)
 
 | Thiết bị | RSS đỉnh (MB) | RSS trung vị nửa sau (MB) | Thời gian (phút) |
 |---|---|---|---|
-| GPU CUDA | 5 360 | 3 558 | 3.3 |
-| CPU | 3 657 | 1 826 | 19.1 |
+| GPU CUDA | 4 192 | 3 435 | 1.6 |
+| CPU | 4 198 | 2 073 | 18.2 |
 
 ## Độ trung thực so với PyTorch gốc (30 ảnh DIS-VD)
 
@@ -125,44 +125,72 @@
 
 | Bước | Pillow/NumPy (ms) | matteforge (ms) | Nhanh hơn |
 |---|---|---|---|
-| Thu nhỏ về 1024×1024 | 54.5 | 7.8 | x7.0 |
-| Phóng + chỉnh mặt nạ lên 16 MP | 91.0 | 13.4 | x6.8 |
-| Ghép RGBA | 98.4 | 14.4 | x6.9 |
-| Ghép lên nền trắng | 274.8 | 12.5 | x21.9 |
-| Khử viền màu | 10 629.1 | 1 413.0 | x7.5 |
-| Toàn bộ hậu xử lý (nền trắng) | 11 374.6 | 1 425.5 | x8.0 |
+| Thu nhỏ về 1024×1024 | 63.2 | 8.4 | x7.5 |
+| Phóng + chỉnh mặt nạ lên 16 MP | 92.6 | 13.4 | x6.9 |
+| Ghép RGBA | 102.0 | 15.5 | x6.6 |
+| Ghép lên nền trắng | 297.0 | 14.7 | x20.2 |
+| Khử viền màu | 10 968.3 | 251.1 | x43.7 |
+| Toàn bộ hậu xử lý (nền trắng) | 10 900.0 | 262.1 | x41.6 |
+| Thu nhỏ về 1024×1024, tuyến tính | 366.7 | 32.1 | x11.4 |
+| Ghép lên nền trắng, tuyến tính | 526.7 | 12.2 | x43.2 |
+| Khử viền màu, tuyến tính | 10 667.5 | 243.8 | x43.8 |
+| KPI: thu phóng + ánh xạ màu + ghép alpha (sRGB) | 418.7 | 38.7 | x10.8 |
+| KPI: thu phóng + ánh xạ màu + ghép alpha (tuyến tính) | 969.0 | 57.3 | x16.9 |
 
-Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): 0.56 µs
+Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): 0.51 µs
 
 ## Thư viện Python: các bước trên ảnh 16 MP, CPython 3.15t (không GIL)
 
 | Bước | Pillow/NumPy (ms) | matteforge (ms) | Nhanh hơn |
 |---|---|---|---|
-| Thu nhỏ về 1024×1024 | 54.9 | 8.1 | x6.8 |
-| Phóng + chỉnh mặt nạ lên 16 MP | 73.6 | 13.9 | x5.3 |
-| Ghép RGBA | 92.7 | 14.8 | x6.3 |
-| Ghép lên nền trắng | 261.0 | 14.2 | x18.4 |
-| Khử viền màu | 9 159.1 | 1 384.0 | x6.6 |
-| Toàn bộ hậu xử lý (nền trắng) | 9 497.5 | 1 432.0 | x6.6 |
+| Thu nhỏ về 1024×1024 | 54.5 | 8.3 | x6.6 |
+| Phóng + chỉnh mặt nạ lên 16 MP | 70.3 | 12.7 | x5.5 |
+| Ghép RGBA | 94.2 | 15.3 | x6.2 |
+| Ghép lên nền trắng | 262.1 | 14.2 | x18.4 |
+| Khử viền màu | 9 659.6 | 236.3 | x40.9 |
+| Toàn bộ hậu xử lý (nền trắng) | 10 164.3 | 236.9 | x42.9 |
+| Thu nhỏ về 1024×1024, tuyến tính | 349.5 | 33.2 | x10.5 |
+| Ghép lên nền trắng, tuyến tính | 523.7 | 13.2 | x39.7 |
+| Khử viền màu, tuyến tính | 9 608.2 | 229.9 | x41.8 |
+| KPI: thu phóng + ánh xạ màu + ghép alpha (sRGB) | 395.9 | 35.5 | x11.2 |
+| KPI: thu phóng + ánh xạ màu + ghép alpha (tuyến tính) | 959.7 | 56.9 | x16.9 |
 
-Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): 0.52 µs
+Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): 0.53 µs
 
 ## Thư viện Python: ThreadPoolExecutor, 32 ảnh 2048×1536, hậu xử lý nền trắng, mỗi lời gọi một lõi
 
 | Cấu hình | 1 luồng | 2 luồng | 4 luồng | 8 luồng | 16 luồng |
 |---|---|---|---|---|---|
-| matteforge, CPython 3.14 (có GIL) | 1.62 ảnh/s (x1.00) | 3.45 ảnh/s (x2.13) | 4.99 ảnh/s (x3.07) | 5.13 ảnh/s (x3.16) | 4.80 ảnh/s (x2.96) |
-| matteforge, CPython 3.15t (không GIL) | 1.62 ảnh/s (x1.00) | 3.23 ảnh/s (x1.99) | 4.92 ảnh/s (x3.03) | 5.27 ảnh/s (x3.25) | 4.85 ảnh/s (x2.99) |
-| Pillow/NumPy, CPython 3.14 (có GIL) | 0.66 ảnh/s (x1.00) | 0.93 ảnh/s (x1.40) | 0.98 ảnh/s (x1.49) | 0.86 ảnh/s (x1.30) | 0.75 ảnh/s (x1.14) |
-| Pillow/NumPy, CPython 3.15t (không GIL) | 0.70 ảnh/s (x1.00) | 0.97 ảnh/s (x1.39) | 1.03 ảnh/s (x1.47) | 0.90 ảnh/s (x1.28) | 0.83 ảnh/s (x1.19) |
+| matteforge, CPython 3.14 (có GIL) | 4.05 ảnh/s (x1.00) | 7.66 ảnh/s (x1.89) | 13.53 ảnh/s (x3.34) | 21.37 ảnh/s (x5.27) | 26.04 ảnh/s (x6.42) |
+| matteforge, CPython 3.15t (không GIL) | 4.06 ảnh/s (x1.00) | 7.40 ảnh/s (x1.82) | 13.14 ảnh/s (x3.24) | 21.23 ảnh/s (x5.23) | 25.51 ảnh/s (x6.28) |
+| Pillow/NumPy, CPython 3.14 (có GIL) | 0.65 ảnh/s (x1.00) | 0.96 ảnh/s (x1.48) | 0.98 ảnh/s (x1.51) | 0.86 ảnh/s (x1.33) | 0.80 ảnh/s (x1.23) |
+| Pillow/NumPy, CPython 3.15t (không GIL) | 0.69 ảnh/s (x1.00) | 0.95 ảnh/s (x1.37) | 0.99 ảnh/s (x1.44) | 0.88 ảnh/s (x1.28) | 0.83 ảnh/s (x1.20) |
 
 ## Thư viện Python: Engine.remove trên 20 ảnh DIS-VD (cpu, BiRefNet_lite.onnx)
 
 | Chỉ số | Giá trị |
 |---|---|
-| Engine.remove, trung vị (ms) | 5 481 |
+| Engine.remove, trung vị (ms) | 5 370 |
 | Giải mã bằng Pillow, trung vị (ms) | 28 |
 | Cỡ ảnh trung vị (MP) | 5.1 |
+
+## Giải mã ảnh RAW: matteforge.decode so với rawpy 0.28.0 (LibRaw, demosaic tuyến tính)
+
+| Tệp | MP | matteforge (ms) | rawpy (ms) | Nhanh hơn |
+|---|---|---|---|---|
+| 5G4A9394.CR2 | 22.4 | 517 | 2 013 | x3.9 |
+| _DSC1066.ARW | 24.2 | 423 | 853 | x2.0 |
+| _MAR0543.DNG | 16.4 | 291 | 1 442 | x5.0 |
+| lossless_compressed_14_bit.NEF | 24.3 | 407 | 1 915 | x4.7 |
+
+## CLI trên ảnh RAW (CPU, mô hình 1024, nền trắng)
+
+| name | width | height | decode_ms | preprocess_ms | infer_ms | postprocess_ms | encode_ms | total_ms |
+|---|---|---|---|---|---|---|---|---|
+| 5G4A9394.CR2 | 5794 | 3868 | 379.3 | 14.6 | 5436.2 | 479.6 | 41.9 | 6351.5 |
+| _DSC1066.ARW | 6022 | 4024 | 219.5 | 12.5 | 5425.8 | 625.6 | 15.4 | 6298.8 |
+| _MAR0543.DNG | 4992 | 3284 | 231.5 | 13.7 | 5795.0 | 358.1 | 39.1 | 6437.4 |
+| lossless_compressed_14_bit.NEF | 6032 | 4032 | 327.5 | 15.8 | 5741.7 | 630.1 | 58.5 | 6773.6 |
 
 ## Mô hình mặc định trên toàn bộ DIS-TE (GPU)
 

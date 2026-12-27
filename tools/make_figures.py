@@ -401,7 +401,8 @@ if rw.exists():
     )
 cli_raw = RES / "raw" / "cli_cpu.csv"
 if cli_raw.exists():
-    rr = rows(cli_raw)
+    with open(cli_raw, encoding="utf-8") as fh:
+        rr = list(csv.DictReader(fh))
     md.append("## CLI trên ảnh RAW (CPU, mô hình 1024, nền trắng)\n")
     table(list(rr[0].keys()), [list(x.values()) for x in rr])
 
