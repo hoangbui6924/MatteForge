@@ -4,6 +4,7 @@
 //! [`pipeline::Engine`] ties the steps together; [`batch`] runs many images in parallel.
 
 pub mod batch;
+pub mod color;
 pub mod decode;
 pub mod error;
 pub mod infer;
@@ -11,7 +12,10 @@ pub mod metrics;
 pub mod pipeline;
 pub mod postprocess;
 pub mod preprocess;
+#[cfg(feature = "raw")]
+pub mod raw;
 
+pub use color::Space;
 pub use error::{Error, Result};
 
 /// Pixel storage the image functions accept: an owned `Vec<u8>` ([`image::RgbImage`],

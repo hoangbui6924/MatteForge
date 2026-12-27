@@ -96,6 +96,66 @@ def test_postprocess_equals_the_separate_steps():
     assert np.array_equal(dec, mf.compose(mf.decontaminate(img, a), a, "white"))
 
 
+def _srgb_to_linear(v):
+    v = np.asarray(v, np.float64) / 255
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _linear_to_srgb(v):
+    return np.rint(np.where(v <= 0.0031308, v * 12.92, 1.055 * np.clip(v, 0, 1) ** (1 / 2.4) - 0.055) * 255)
+
+
+def test_linear_compose_matches_the_formula():
+    img, a = image(), alpha()
+    out = mf.compose(img, a, "#1e90ff", linear=True).astype(np.int32)
+    af = a[..., None].astype(np.float64) / 255
+    want = _linear_to_srgb(_srgb_to_linear(img) * af + _srgb_to_linear([0x1E, 0x90, 0xFF]) * (1 - af))
+    assert np.abs(out - want).max() <= 1
+
+
+def test_linear_resize_averages_light():
+    # black / white one-pixel stripes hold half the light: sRGB 188 in linear light, 128 without
+    stripes = np.zeros((8, 64, 3), np.uint8)
+    stripes[:, 1::2] = 255
+    assert abs(int(mf.resize(stripes, 8, 1, linear=True)[0, 4, 0]) - 188) <= 2
+    assert abs(int(mf.resize(stripes, 8, 1)[0, 4, 0]) - 128) <= 2
+    flat = np.full((90, 120, 3), (200, 30, 90), np.uint8)
+    assert (mf.resize(flat, 30, 20, linear=True) == (200, 30, 90)).all()
+
+
+def test_linear_decontaminate_and_postprocess_run():
+    img, small = image(), alpha(32, 32)
+    a = mf.upscale_alpha(small, img.shape[1], img.shape[0])
+    lin = mf.postprocess(img, small, "white", linear=True)
+    assert np.array_equal(lin, mf.compose(mf.decontaminate(img, a, linear=True), a, "white", linear=True))
+
+
+def test_decode_png_and_reject_garbage():
+    from io import BytesIO
+
+    from PIL import Image
+
+    img = image()
+    buf = BytesIO()
+    Image.fromarray(img).save(buf, "PNG")
+    assert np.array_equal(mf.decode(buf.getvalue()), img)
+    with pytest.raises(ValueError):
+        mf.decode(b"definitely not an image")
+    with pytest.raises(ValueError):
+        mf.decode(buf.getvalue(), max_megapixels=0)
+
+
+RAW_DIR = Path(os.environ.get("MATTEFORGE_RAW_DIR", ROOT.parent / "data" / "raw"))
+RAW_FILES = sorted(p for p in RAW_DIR.glob("*") if p.suffix.lower() in (".nef", ".cr2", ".arw", ".dng")) if RAW_DIR.is_dir() else []
+
+
+@pytest.mark.skipif(not (mf.supports_raw() and RAW_FILES), reason="cần ảnh RAW mẫu trong ../data/raw")
+def test_decode_raw_sample():
+    img = mf.decode(RAW_FILES[0].read_bytes())
+    assert img.ndim == 3 and img.shape[2] == 3 and img.shape[0] * img.shape[1] > 4_000_000
+    assert 10 < img.mean() < 245
+
+
 @pytest.mark.parametrize(
     "call",
     [

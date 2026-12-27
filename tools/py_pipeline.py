@@ -52,6 +52,36 @@ def resize_to(img: Image.Image, size: int) -> Image.Image:
     return img.resize((size, size), Image.Resampling.BILINEAR)
 
 
+# sRGB <-> linear light through tables, as crates/core/src/color.rs does: 8-bit -> float
+# linear (256 entries) and 16-bit linear -> 8-bit sRGB (65 536 entries)
+def _srgb_to_linear(v):
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _linear_to_srgb(v):
+    return np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - 0.055)
+
+
+TO_LINEAR = _srgb_to_linear(np.arange(256, dtype=np.float64) / 255.0).astype(np.float32)
+TO_SRGB = np.rint(_linear_to_srgb(np.arange(65536, dtype=np.float64) / 65535.0) * 255.0).astype(np.uint8)
+
+
+def encode_linear(lin: np.ndarray) -> np.ndarray:
+    """Linear 0..1 (float) -> 8-bit sRGB through the 16-bit table."""
+    return TO_SRGB[(np.clip(lin, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)]
+
+
+def resize_linear(rgb: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Bilinear resize in linear light: Pillow has no such mode for 8-bit images, so each
+    channel is mapped to float linear values and resized as a 32-bit float ("F") image."""
+    lin = TO_LINEAR[rgb]
+    chans = [
+        np.asarray(Image.fromarray(np.ascontiguousarray(lin[:, :, c]), "F").resize((width, height), Image.Resampling.BILINEAR))
+        for c in range(3)
+    ]
+    return encode_linear(np.stack(chans, axis=-1))
+
+
 def to_tensor(img: Image.Image) -> np.ndarray:
     x = np.asarray(img, dtype=np.float32) / 255.0
     x = (x - MEAN) / STD
@@ -112,16 +142,18 @@ def _blur_fusion(i, f, b, a, blur_a, r):
     return np.clip(f_new, 0.0, 1.0), np.clip(bb, 0.0, 1.0)
 
 
-def estimate_foreground(img: np.ndarray, alpha: np.ndarray, large_r: int, small_r: int) -> np.ndarray:
+def estimate_foreground(
+    img: np.ndarray, alpha: np.ndarray, large_r: int, small_r: int, linear: bool = False
+) -> np.ndarray:
     a = alpha.astype(np.float32) / 255.0
     blur_large = box_blur(a, large_r)
     blur_small = box_blur(a, small_r)
     out = np.empty_like(img)
     for c in range(3):
-        ic = img[:, :, c].astype(np.float32) / 255.0
+        ic = TO_LINEAR[img[:, :, c]] if linear else img[:, :, c].astype(np.float32) / 255.0
         f1, b1 = _blur_fusion(ic, ic, ic, a, blur_large, large_r)
         f2, _ = _blur_fusion(ic, f1, b1, a, blur_small, small_r)
-        out[:, :, c] = np.clip(np.rint(f2 * 255.0), 0, 255).astype(np.uint8)
+        out[:, :, c] = encode_linear(f2) if linear else np.clip(np.rint(f2 * 255.0), 0, 255).astype(np.uint8)
     return out
 
 
@@ -133,6 +165,13 @@ def compose_over(fg: np.ndarray, alpha: np.ndarray, color=(255, 255, 255)) -> np
     a = alpha.astype(np.uint16)[:, :, None]
     bg = np.array(color, dtype=np.uint16)
     return ((fg.astype(np.uint16) * a + bg * (255 - a) + 127) // 255).astype(np.uint8)
+
+
+def compose_over_linear(fg: np.ndarray, alpha: np.ndarray, color=(255, 255, 255)) -> np.ndarray:
+    """Blend in linear light: decode through the table, mix, encode through the table."""
+    a = alpha.astype(np.float32)[:, :, None] * np.float32(1 / 255)
+    bg = TO_LINEAR[np.array(color)]
+    return encode_linear(TO_LINEAR[fg] * a + bg * (1.0 - a))
 
 
 def encode_png(img: Image.Image) -> bytes:

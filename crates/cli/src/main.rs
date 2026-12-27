@@ -109,6 +109,9 @@ struct EngineArgs {
     /// Skip color decontamination.
     #[arg(long)]
     no_decontaminate: bool,
+    /// Resize, decontaminate and blend in linear light instead of on the sRGB values.
+    #[arg(long)]
+    linear: bool,
     /// Keep ONNX Runtime's CPU memory arena (slightly faster, about 1 GB more RAM).
     #[arg(long)]
     arena: bool,
@@ -124,6 +127,7 @@ impl EngineArgs {
             input_size: self.size,
             prefer_gpu: self.gpu,
             decontaminate: !self.no_decontaminate,
+            space: matteforge_core::Space::linear(self.linear),
             low_memory: !self.arena,
             intra_threads: self.threads,
             ..Default::default()
@@ -132,6 +136,15 @@ impl EngineArgs {
 }
 
 const IMAGE_EXT: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
+
+/// Files picked up from a directory: the usual formats, plus camera RAW with the `raw` feature.
+fn is_image_ext(ext: &str) -> bool {
+    #[cfg(feature = "raw")]
+    if matteforge_core::raw::EXTENSIONS.contains(&ext) {
+        return true;
+    }
+    IMAGE_EXT.contains(&ext)
+}
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -205,7 +218,7 @@ fn list_images(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> anyhow::R
         } else if path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| IMAGE_EXT.contains(&e.to_ascii_lowercase().as_str()))
+            .is_some_and(|e| is_image_ext(&e.to_ascii_lowercase()))
         {
             out.push(path);
         }

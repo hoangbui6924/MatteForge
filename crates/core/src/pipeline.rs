@@ -7,10 +7,11 @@ use serde::Serialize;
 
 use crate::{
     Error, Pixels, Result,
+    color::Space,
     decode::{DecodeLimits, decode},
     infer::{Device, Matter, MatterOptions},
-    postprocess::{compose_over, compose_rgba, decontaminate, refine_alpha, upscale_alpha},
-    preprocess::preprocess,
+    postprocess::{compose_over_in, compose_rgba, decontaminate_in, refine_alpha, upscale_alpha},
+    preprocess::preprocess_in,
 };
 
 #[derive(Debug, Clone)]
@@ -30,6 +31,9 @@ pub struct EngineConfig {
     /// Alpha snapping thresholds for [`refine_alpha`].
     pub alpha_low: u8,
     pub alpha_high: u8,
+    /// Color space of the resize, the decontamination and the blend over a color
+    /// ([`Space::Linear`]: in linear light).
+    pub space: Space,
 }
 
 impl Default for EngineConfig {
@@ -44,6 +48,7 @@ impl Default for EngineConfig {
             decontaminate: true,
             alpha_low: 8,
             alpha_high: 247,
+            space: Space::Srgb,
         }
     }
 }
@@ -205,7 +210,7 @@ impl Engine {
     /// Full-resolution alpha matte (refined) of an already decoded RGB image, which may be a
     /// borrowed view ([`crate::RgbView`]): the Python binding passes NumPy memory here.
     pub fn alpha<C: Pixels>(&self, img: &ImageBuffer<Rgb<u8>, C>) -> Result<GrayImage> {
-        let input = preprocess(img, self.input_size)?;
+        let input = preprocess_in(img, self.input_size, self.cfg.space)?;
         let small = self.matter()?.predict(&input)?;
         drop(input);
         finish_alpha(&self.cfg, &small, img.width(), img.height())
@@ -244,9 +249,14 @@ pub fn cutout<I: Pixels + Sync, A: Pixels + Sync>(
     background: Background,
 ) -> DynamicImage {
     if cfg.decontaminate {
-        compose(&decontaminate(img, alpha), alpha, background)
+        compose(
+            &decontaminate_in(img, alpha, cfg.space),
+            alpha,
+            background,
+            cfg.space,
+        )
     } else {
-        compose(img, alpha, background)
+        compose(img, alpha, background, cfg.space)
     }
 }
 
@@ -254,10 +264,11 @@ fn compose<I: Pixels + Sync, A: Pixels + Sync>(
     fg: &ImageBuffer<Rgb<u8>, I>,
     alpha: &ImageBuffer<Luma<u8>, A>,
     background: Background,
+    space: Space,
 ) -> DynamicImage {
     match background {
         Background::Transparent => DynamicImage::ImageRgba8(compose_rgba(fg, alpha)),
-        Background::Color(c) => DynamicImage::ImageRgb8(compose_over(fg, alpha, c)),
+        Background::Color(c) => DynamicImage::ImageRgb8(compose_over_in(fg, alpha, c, space)),
     }
 }
 
@@ -279,7 +290,7 @@ pub fn process_with(
     t.decode_ms = ms(start);
 
     let start = Instant::now();
-    let input = preprocess(&img, input_size)?;
+    let input = preprocess_in(&img, input_size, cfg.space)?;
     t.preprocess_ms = ms(start);
 
     let start = Instant::now();

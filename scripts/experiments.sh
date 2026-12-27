@@ -12,12 +12,16 @@
 #   rss        RAM over 200 consecutive images (GPU and CPU)
 #   fulleval   GPU default model (FP16) on all 2000 DIS-TE images
 #   examples   example figures with real photos -> report/figures (not committed)
-#   binding    Python binding (crates/py): 16 MP steps, ThreadPoolExecutor scaling on CPython
-#              3.14 (GIL) and 3.15t (free-threaded), whole cut-out per image
+#   binding    Python binding (crates/py): 16 MP steps (sRGB and linear light, and the KPI
+#              step resize + color mapping + compositing), ThreadPoolExecutor scaling on
+#              CPython 3.14 (GIL) and 3.15t (free-threaded), whole cut-out per image
+#   raw        camera RAW files (../data/raw, from raw.pixls.us, CC0): decoding against rawpy,
+#              then the CLI cutting them out
 #
 # Needs: release builds (scripts/wsl.sh build, with and without CPU_ONLY), ~/torch (PyTorch
 # reference), ~/pybench (Pillow, NumPy, onnxruntime, rembg), DIS5K in ../data/DIS5K.
 # binding: the extension installed (maturin develop --release) in ~/pybench and ~/py315t.
+# raw: rawpy in ~/pybench (only the baseline needs it).
 # DIS5K images are never copied into the repository (its licence forbids redistribution);
 # only numbers are written to docs/results.
 set -euo pipefail
@@ -226,6 +230,16 @@ step_binding() {
   pick vd20 DIS-VD 20
   echo "== Engine.remove, CPU, mô hình 1024"
   "$PY" tools/bench_binding.py engine "$W/sets/vd20/im" --model "$M1024" --json "$o/engine_cpu.json"
+}
+
+step_raw() {
+  local o="$R/raw" d="${RAW_DIR:-$ROOT/../data/raw}"
+  mkdir -p "$o"
+  echo "== giải mã RAW: matteforge.decode vs rawpy (LibRaw)"
+  "$PY" tools/bench_raw.py "$d" --json "$o/decode.json"
+  echo "== CLI: tách nền ảnh RAW trên nền trắng (CPU, mô hình 1024)"
+  rm -rf "$W/raw_out"
+  cpu run "$d" "$W/raw_out" --jobs 1 --bg white --model "$M1024" --csv "$o/cli_cpu.csv" | tail -1
 }
 
 # rembg reuses $U2NET_HOME/birefnet-general-lite.onnx without a checksum: link our export

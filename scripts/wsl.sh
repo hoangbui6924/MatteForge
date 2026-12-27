@@ -47,7 +47,7 @@ GPU_ARGS=()
 CUDA11="${CUDA11:-$HOME/cuda11}"
 CUDA_VENV="${CUDA_VENV:-$HOME/cuda13}"
 if [[ -z "${CPU_ONLY:-}" && -f "$CUDA11/lib/libonnxruntime.so" ]]; then
-  FEATURES=(--no-default-features --features matteforge-core/cuda,matteforge-core/load-dynamic)
+  FEATURES=(--no-default-features --features matteforge-core/cuda,matteforge-core/load-dynamic,matteforge-core/raw)
   GPU_ARGS=(--gpu)
   export CARGO_TARGET_DIR="$HOME/matteforge-target-gpu"
   export ORT_DYLIB_PATH="$CUDA11/lib/libonnxruntime.so"

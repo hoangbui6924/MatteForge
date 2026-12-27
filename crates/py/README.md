@@ -13,6 +13,8 @@ img = np.asarray(Image.open("anh.jpg").convert("RGB"))            # (H, W, 3) ui
 Image.fromarray(engine.remove(img)).save("anh.png")               # (H, W, 4) RGBA
 Image.fromarray(engine.remove(img, "white")).save("anh_trang.jpg")
 mask = engine.alpha(img)                                          # (H, W) uint8
+
+raw = matteforge.decode(open("anh.NEF", "rb").read())             # ảnh RAW -> (H, W, 3) sRGB
 ```
 
 - Mảng vào C-contiguous được đọc tại chỗ (không sao chép); mảng ra dùng luôn bộ nhớ Rust.
@@ -22,7 +24,11 @@ mask = engine.alpha(img)                                          # (H, W) uint8
 - Một wheel `abi3` cho mọi CPython ≥ 3.10 có GIL; một wheel `abi3t` (PEP 803) cho CPython ≥ 3.15,
   kể cả bản free-threaded.
 - Các bước không cần mô hình: `resize`, `upscale_alpha`, `decontaminate`, `compose`,
-  `postprocess`.
+  `postprocess`. Thêm `linear=True` (hoặc `Engine(..., linear=True)`) để thu phóng, khử viền
+  và ghép nền trong không gian sáng tuyến tính thay vì trên giá trị sRGB.
+- `decode(bytes)` đọc JPEG, PNG, WebP và ảnh RAW của máy ảnh (CR2, NEF, ARW, DNG, PEF, ORF,
+  RW2, RAF, ...; qua rawloader, giấy phép LGPL-2.1). Bản build không có RAW:
+  `--no-default-features --features bundled`; kiểm tra bằng `supports_raw()`.
 
 ## Build
 
@@ -34,5 +40,5 @@ maturin build --release            # tạo wheel trong target/wheels
 pytest tests
 ```
 
-GPU: build với `--no-default-features --features cuda,load-dynamic` và đặt `ORT_DYLIB_PATH`
+GPU: build với `--no-default-features --features cuda,load-dynamic,raw` và đặt `ORT_DYLIB_PATH`
 như `scripts/wsl.sh` (xem README gốc của kho).

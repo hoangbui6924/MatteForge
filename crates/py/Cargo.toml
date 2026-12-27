@@ -15,9 +15,11 @@ test = false
 doctest = false
 
 [features]
-default = ["bundled"]
+default = ["bundled", "raw"]
 # same choices as the core crate (see crates/core/Cargo.toml)
 bundled = ["matteforge-core/bundled"]
+# camera RAW input (rawloader, LGPL-2.1; see crates/core/Cargo.toml)
+raw = ["matteforge-core/raw"]
 cuda = ["matteforge-core/cuda"]
 load-dynamic = ["matteforge-core/load-dynamic"]
 

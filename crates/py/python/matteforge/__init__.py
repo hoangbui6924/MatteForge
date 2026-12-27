@@ -6,6 +6,7 @@
 
     engine = matteforge.Engine("models/BiRefNet_lite.onnx")       # gpu=True nếu có CUDA
     img = np.asarray(Image.open("anh.jpg").convert("RGB"))         # (H, W, 3) uint8
+    # hoặc: img = matteforge.decode(open("anh.NEF", "rb").read())  # đọc được cả ảnh RAW
     rgba = engine.remove(img)                                      # (H, W, 4) uint8
     Image.fromarray(rgba).save("anh.png")
 
@@ -22,10 +23,12 @@ from ._native import (
     Engine,
     __version__,
     compose,
+    decode,
     decontaminate,
     postprocess,
     resize,
     set_parallel,
+    supports_raw,
     upscale_alpha,
 )
 
@@ -33,9 +36,11 @@ __all__ = [
     "Engine",
     "__version__",
     "compose",
+    "decode",
     "decontaminate",
     "postprocess",
     "resize",
     "set_parallel",
+    "supports_raw",
     "upscale_alpha",
 ]

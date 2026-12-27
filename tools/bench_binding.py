@@ -5,6 +5,9 @@ tools/py_pipeline.py doing the same work.
   python tools/bench_binding.py threads --json out.json   # ThreadPoolExecutor scaling
   python tools/bench_binding.py engine DIR --model M --json out.json   # whole cut-out per image
 
+`micro` also times the same steps in linear light (`linear=True`) and the assignment's KPI
+step, resize + color mapping + alpha compositing of one 16 MP image, both ways.
+
 `threads` runs everything after the model (upscale + refine the mask, decontaminate, compose
 on white) for a batch of images, 1..16 Python threads, with `mf.set_parallel(False)` so each
 Rust call stays on its thread's core: any speed-up comes from Python threads running at the
@@ -89,10 +92,42 @@ def cmd_micro(args):
             lambda: mf.decontaminate(rgb, alpha),
         ),
         "postprocess_white": (lambda: py_post(rgb, small), lambda: mf.postprocess(rgb, small, "white")),
+        # the same steps with the arithmetic in linear light (sRGB -> linear -> ... -> sRGB)
+        "resize_to_1024_linear": (
+            lambda: ref.resize_linear(rgb, 1024, 1024),
+            lambda: mf.resize(rgb, 1024, 1024, linear=True),
+        ),
+        "compose_over_white_linear": (
+            lambda: ref.compose_over_linear(rgb, alpha),
+            lambda: mf.compose(rgb, alpha, "white", linear=True),
+        ),
+        "decontaminate_linear": (
+            lambda: ref.estimate_foreground(rgb, alpha, side // 40, side // 600, linear=True),
+            lambda: mf.decontaminate(rgb, alpha, linear=True),
+        ),
+        # the KPI of the assignment: resize + color mapping + alpha compositing of one 16 MP
+        # image (shrink for the model, mask back to full size, blend over a color)
+        "kpi_srgb": (
+            lambda: (ref.resize_to(img, 1024), ref.compose_over(rgb, ref.refine_alpha(ref.upscale_alpha(small, w, h)))),
+            lambda: (mf.resize(rgb, 1024, 1024), mf.compose(rgb, mf.upscale_alpha(small, w, h), "white")),
+        ),
+        "kpi_linear": (
+            lambda: (
+                ref.resize_linear(rgb, 1024, 1024),
+                ref.compose_over_linear(rgb, ref.refine_alpha(ref.upscale_alpha(small, w, h))),
+            ),
+            lambda: (
+                mf.resize(rgb, 1024, 1024, linear=True),
+                mf.compose(rgb, mf.upscale_alpha(small, w, h), "white", linear=True),
+            ),
+        ),
     }
+    only = set(args.only or cases)
     out = {"runtime": runtime(), "steps": {}}
     for name, (py_fn, rs_fn) in cases.items():
-        slow = name in ("decontaminate", "postprocess_white")
+        if name not in only:
+            continue
+        slow = name.startswith(("decontaminate", "postprocess"))
         p = median_ms(py_fn, 3 if slow else 10)
         r = median_ms(rs_fn, 5 if slow else 20)
         out["steps"][name] = {"python_ms": p, "rust_ms": r, "speedup": p / r}
@@ -164,6 +199,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("micro")
     m.add_argument("--json")
+    m.add_argument("--only", nargs="+", help="run only these steps")
     t = sub.add_parser("threads")
     t.add_argument("--json")
     t.add_argument("--images", type=int, default=32)

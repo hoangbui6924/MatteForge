@@ -6,8 +6,12 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use image::{GrayImage, Luma, Rgb, RgbImage};
 use matteforge_core::{
-    postprocess::{compose_over, compose_rgba, estimate_foreground, upscale_alpha},
-    preprocess::{preprocess, resize_rgb},
+    Space,
+    postprocess::{
+        compose_over, compose_over_in, compose_rgba, estimate_foreground, estimate_foreground_in,
+        upscale_alpha,
+    },
+    preprocess::{preprocess, resize_rgb, resize_rgb_in},
 };
 
 // 4896 x 3264 = 16 MP, the size used in the project KPI
@@ -50,6 +54,16 @@ fn bench(c: &mut Criterion) {
     });
     g.bench_function("decontaminate", |b| {
         b.iter(|| estimate_foreground(black_box(&img), black_box(&alpha), 122, 8))
+    });
+    // the same steps with the arithmetic in linear light
+    g.bench_function("resize_to_1024_linear", |b| {
+        b.iter(|| resize_rgb_in(black_box(&img), 1024, 1024, Space::Linear).unwrap())
+    });
+    g.bench_function("compose_over_white_linear", |b| {
+        b.iter(|| compose_over_in(black_box(&img), black_box(&alpha), [255; 3], Space::Linear))
+    });
+    g.bench_function("decontaminate_linear", |b| {
+        b.iter(|| estimate_foreground_in(black_box(&img), black_box(&alpha), 122, 8, Space::Linear))
     });
     g.finish();
 }

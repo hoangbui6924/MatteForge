@@ -19,7 +19,7 @@ use std::{
 };
 
 use matteforge_core::{
-    Background, Engine as CoreEngine, EngineConfig, Error,
+    Background, Engine as CoreEngine, EngineConfig, Error, Space,
     image::{DynamicImage, GrayImage, ImageBuffer, Luma, Rgb},
     infer::Device,
     pipeline, postprocess as post, preprocess as pre,
@@ -165,7 +165,7 @@ struct Engine {
 #[pymethods]
 impl Engine {
     #[new]
-    #[pyo3(signature = (model, *, gpu = false, input_size = 1024, decontaminate = true, threads = 0))]
+    #[pyo3(signature = (model, *, gpu = false, input_size = 1024, decontaminate = true, threads = 0, linear = false))]
     fn new(
         py: Python<'_>,
         model: PathBuf,
@@ -173,6 +173,7 @@ impl Engine {
         input_size: u32,
         decontaminate: bool,
         threads: usize,
+        linear: bool,
     ) -> PyResult<Self> {
         if input_size == 0 {
             return Err(PyValueError::new_err("input_size phải lớn hơn 0"));
@@ -183,6 +184,7 @@ impl Engine {
             prefer_gpu: gpu,
             intra_threads: threads,
             decontaminate,
+            space: Space::linear(linear),
             ..Default::default()
         };
         let inner = py.detach(|| CoreEngine::new(cfg));
@@ -249,17 +251,23 @@ impl Engine {
     }
 }
 
-/// SIMD resize (fast_image_resize, bilinear convolution) of an RGB image to width x height.
+/// SIMD resize (fast_image_resize, bilinear convolution) of an RGB image to width x height;
+/// `linear=True` averages in linear light (sRGB -> linear -> resize -> sRGB).
 #[pyfunction]
+#[pyo3(signature = (image, width, height, *, linear = false))]
 fn resize<'py>(
     py: Python<'py>,
     image: PyReadonlyArray3<'py, u8>,
     width: u32,
     height: u32,
+    linear: bool,
 ) -> PyResult<Bound<'py, PyArray3<u8>>> {
     dims(height as usize, width as usize)?;
     let img = rgb(&image)?;
-    let out = run(py, || pre::resize_rgb(&img, width, height)).map_err(py_err)?;
+    let out = run(py, || {
+        pre::resize_rgb_in(&img, width, height, Space::linear(linear))
+    })
+    .map_err(py_err)?;
     Ok(image_out(py, DynamicImage::ImageRgb8(out)))
 }
 
@@ -288,31 +296,38 @@ fn upscale_alpha<'py>(
 /// Color decontamination: the pure subject color at every pixel (blur fusion), so the cut-out
 /// carries no halo of the old background.
 #[pyfunction]
+#[pyo3(signature = (image, alpha, *, linear = false))]
 fn decontaminate<'py>(
     py: Python<'py>,
     image: PyReadonlyArray3<'py, u8>,
     alpha: PyReadonlyArray2<'py, u8>,
+    linear: bool,
 ) -> PyResult<Bound<'py, PyArray3<u8>>> {
     let (img, a) = (rgb(&image)?, gray(&alpha)?);
     same_size(&img, &a)?;
-    let out = run(py, || post::decontaminate(&img, &a));
+    let out = run(py, || {
+        post::decontaminate_in(&img, &a, Space::linear(linear))
+    });
     Ok(image_out(py, DynamicImage::ImageRgb8(out)))
 }
 
-/// Image + alpha -> RGBA (transparent) or RGB over a color. No decontamination.
+/// Image + alpha -> RGBA (transparent) or RGB over a color (blended in linear light with
+/// `linear=True`). No decontamination.
 #[pyfunction]
-#[pyo3(signature = (image, alpha, background = "transparent"))]
+#[pyo3(signature = (image, alpha, background = "transparent", *, linear = false))]
 fn compose<'py>(
     py: Python<'py>,
     image: PyReadonlyArray3<'py, u8>,
     alpha: PyReadonlyArray2<'py, u8>,
     background: &str,
+    linear: bool,
 ) -> PyResult<Bound<'py, PyArray3<u8>>> {
     let bg = self::background(background)?;
     let (img, a) = (rgb(&image)?, gray(&alpha)?);
     same_size(&img, &a)?;
     let cfg = EngineConfig {
         decontaminate: false,
+        space: Space::linear(linear),
         ..Default::default()
     };
     let out = run(py, || pipeline::cutout(&cfg, &img, &a, bg));
@@ -322,18 +337,20 @@ fn compose<'py>(
 /// Everything after the model, as `Engine.remove` does it: upscale + refine the model mask
 /// (any size) to the image, decontaminate (optional) and compose.
 #[pyfunction]
-#[pyo3(signature = (image, mask, background = "transparent", decontaminate = true))]
+#[pyo3(signature = (image, mask, background = "transparent", decontaminate = true, *, linear = false))]
 fn postprocess<'py>(
     py: Python<'py>,
     image: PyReadonlyArray3<'py, u8>,
     mask: PyReadonlyArray2<'py, u8>,
     background: &str,
     decontaminate: bool,
+    linear: bool,
 ) -> PyResult<Bound<'py, PyArray3<u8>>> {
     let bg = self::background(background)?;
     let (img, m) = (rgb(&image)?, gray(&mask)?);
     let cfg = EngineConfig {
         decontaminate,
+        space: Space::linear(linear),
         ..Default::default()
     };
     let out = run(py, || {
@@ -342,6 +359,30 @@ fn postprocess<'py>(
     })
     .map_err(py_err)?;
     Ok(image_out(py, out))
+}
+
+/// Encoded file (bytes) -> (H, W, 3) RGB, upright: JPEG, PNG, WebP and, in builds with the
+/// `raw` feature (the default), camera RAW files (CR2, NEF, ARW, DNG, ...). Images of more
+/// than `max_megapixels` are refused (ValueError) before their pixels are decoded.
+#[pyfunction]
+#[pyo3(signature = (data, *, max_megapixels = 64))]
+fn decode<'py>(
+    py: Python<'py>,
+    data: &[u8],
+    max_megapixels: u64,
+) -> PyResult<Bound<'py, PyArray3<u8>>> {
+    let limits = matteforge_core::decode::DecodeLimits {
+        max_pixels: max_megapixels.saturating_mul(1_000_000),
+        ..Default::default()
+    };
+    let img = run(py, || matteforge_core::decode::decode(data, &limits)).map_err(py_err)?;
+    Ok(image_out(py, DynamicImage::ImageRgb8(img)))
+}
+
+/// True when this build reads camera RAW files.
+#[pyfunction]
+fn supports_raw() -> bool {
+    cfg!(feature = "raw")
 }
 
 /// Parallel image steps inside each call (default True). Set False when Python already runs
@@ -369,6 +410,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compose, m)?)?;
     m.add_function(wrap_pyfunction!(postprocess, m)?)?;
     m.add_function(wrap_pyfunction!(set_parallel, m)?)?;
+    m.add_function(wrap_pyfunction!(decode, m)?)?;
+    m.add_function(wrap_pyfunction!(supports_raw, m)?)?;
     m.add_function(wrap_pyfunction!(_input_address, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())

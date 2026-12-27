@@ -11,8 +11,10 @@ name = "matteforge-server"
 path = "src/main.rs"
 
 [features]
-default = ["bundled"]
+default = ["bundled", "raw"]
 bundled = ["matteforge-core/bundled"]
+# camera RAW input (rawloader, LGPL-2.1; see crates/core/Cargo.toml)
+raw = ["matteforge-core/raw"]
 cuda = ["matteforge-core/cuda"]
 directml = ["matteforge-core/directml"]
 load-dynamic = ["matteforge-core/load-dynamic"]

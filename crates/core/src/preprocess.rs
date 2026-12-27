@@ -6,8 +6,12 @@ use fast_image_resize::{
 };
 use image::{GrayImage, ImageBuffer, Luma, Rgb, RgbImage};
 use ndarray::Array4;
+use rayon::prelude::*;
 
-use crate::{Error, Pixels, Result};
+use crate::{
+    Error, Pixels, Result,
+    color::{Space, TABLES},
+};
 
 /// ImageNet statistics, the normalization BiRefNet was trained with.
 pub const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -31,6 +35,49 @@ pub fn resize_rgb<C: Pixels>(
         .resize(&src, &mut dst, &options())
         .map_err(Error::image)?;
     RgbImage::from_raw(width, height, dst.into_vec())
+        .ok_or_else(|| Error::Image("sai kích thước bộ đệm".into()))
+}
+
+/// [`resize_rgb`] in the chosen color [`Space`]. In linear light the image is first mapped to
+/// 16-bit linear values (in parallel, through a 256-entry table), resized as U16x3, and
+/// mapped back to 8-bit sRGB through a 65 536-entry table.
+pub fn resize_rgb_in<C: Pixels>(
+    img: &ImageBuffer<Rgb<u8>, C>,
+    width: u32,
+    height: u32,
+    space: Space,
+) -> Result<RgbImage> {
+    if space == Space::Srgb {
+        return resize_rgb(img, width, height);
+    }
+    let t = &*TABLES;
+    let (w, h) = img.dimensions();
+    let mut linear = Image::new(w, h, PixelType::U16x3);
+    let row = w as usize * 3;
+    if row > 0 {
+        linear
+            .buffer_mut()
+            .par_chunks_mut(row * 2)
+            .zip(img.as_raw().par_chunks(row))
+            .for_each(|(dst, src)| {
+                for (d, &s) in dst.as_chunks_mut::<2>().0.iter_mut().zip(src) {
+                    *d = t.to_linear16[usize::from(s)].to_ne_bytes();
+                }
+            });
+    }
+    let mut small = Image::new(width, height, PixelType::U16x3);
+    Resizer::new()
+        .resize(&linear, &mut small, &options())
+        .map_err(Error::image)?;
+    drop(linear);
+    let out: Vec<u8> = small
+        .buffer()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| t.to_srgb[usize::from(u16::from_ne_bytes(*b))])
+        .collect();
+    RgbImage::from_raw(width, height, out)
         .ok_or_else(|| Error::Image("sai kích thước bộ đệm".into()))
 }
 
@@ -73,7 +120,17 @@ pub fn to_tensor<C: Pixels>(img: &ImageBuffer<Rgb<u8>, C>) -> Array4<f32> {
 
 /// Full preprocessing: resize to `size` x `size`, then [`to_tensor`].
 pub fn preprocess<C: Pixels>(img: &ImageBuffer<Rgb<u8>, C>, size: u32) -> Result<Array4<f32>> {
-    let small = resize_rgb(img, size, size)?;
+    preprocess_in(img, size, Space::Srgb)
+}
+
+/// [`preprocess`] with the resize done in the chosen color [`Space`]. The tensor itself is
+/// always built from sRGB values, which is what the model was trained on.
+pub fn preprocess_in<C: Pixels>(
+    img: &ImageBuffer<Rgb<u8>, C>,
+    size: u32,
+    space: Space,
+) -> Result<Array4<f32>> {
+    let small = resize_rgb_in(img, size, size, space)?;
     Ok(to_tensor(&small))
 }
 
@@ -103,6 +160,23 @@ mod tests {
         assert!((t[[0, 0, 0, 0]] - expect(255.0, 0)).abs() < 1e-5);
         assert!((t[[0, 1, 0, 0]] - expect(0.0, 1)).abs() < 1e-5);
         assert!((t[[0, 2, 0, 0]] - expect(128.0, 2)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn linear_resize_keeps_flat_colors_and_brightens_fine_stripes() {
+        let flat = RgbImage::from_pixel(64, 32, image::Rgb([200, 30, 90]));
+        let small = resize_rgb_in(&flat, 16, 8, Space::Linear).unwrap();
+        assert!(small.pixels().all(|p| p.0 == [200, 30, 90]));
+
+        // one-pixel black / white stripes: half the light, which sRGB stores as 188, not 128
+        let stripes = RgbImage::from_fn(64, 8, |x, _| {
+            image::Rgb([if x % 2 == 0 { 0 } else { 255 }; 3])
+        });
+        let lin = resize_rgb_in(&stripes, 8, 1, Space::Linear).unwrap();
+        let gam = resize_rgb_in(&stripes, 8, 1, Space::Srgb).unwrap();
+        let mid = |img: &RgbImage| img.get_pixel(4, 0).0[0];
+        assert!(mid(&lin).abs_diff(188) <= 2, "linear {}", mid(&lin));
+        assert!(mid(&gam).abs_diff(128) <= 2, "srgb {}", mid(&gam));
     }
 
     #[test]

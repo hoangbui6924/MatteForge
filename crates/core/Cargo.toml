@@ -19,6 +19,9 @@ cuda = ["ort/cuda"]
 load-dynamic = ["ort/load-dynamic"]
 # DirectML execution provider: any DirectX 12 GPU on Windows (NVIDIA, AMD, Intel)
 directml = ["ort/directml"]
+# Camera RAW files (CR2, NEF, ARW, DNG, ...) through rawloader, which is LGPL-2.1: kept behind
+# a feature so a build without it stays permissively licensed (see deny.toml).
+raw = ["dep:rawloader"]
 
 [dependencies]
 # rayon: large resizes (16 MP mask upscale) are split across threads
@@ -26,6 +29,7 @@ fast_image_resize = { version = "6.2", features = ["rayon"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "rayon"] }
 ndarray = "0.17"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing"] }
+rawloader = { version = "0.37.2", optional = true }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

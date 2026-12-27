@@ -47,6 +47,9 @@ struct Args {
     /// Skip color decontamination (faster, edges may keep a tint of the old background).
     #[arg(long)]
     no_decontaminate: bool,
+    /// Resize, decontaminate and blend in linear light instead of on the sRGB values.
+    #[arg(long)]
+    linear: bool,
 
     /// Keep ONNX Runtime's CPU memory arena (slightly faster, about 1 GB more RAM).
     #[arg(long)]
@@ -91,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
         input_size: args.size,
         prefer_gpu: args.gpu,
         decontaminate: !args.no_decontaminate,
+        space: matteforge_core::Space::linear(args.linear),
         low_memory: !args.arena,
         limits: DecodeLimits {
             max_pixels: args.max_megapixels * 1_000_000,

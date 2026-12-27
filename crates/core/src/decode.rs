@@ -1,7 +1,8 @@
 //! Decode uploaded bytes into an upright RGB image.
 //!
 //! Only JPEG, PNG and WebP are accepted, whatever the file extension says: the format is
-//! sniffed from the bytes, so a renamed file cannot smuggle in another decoder.
+//! sniffed from the bytes, so a renamed file cannot smuggle in another decoder. With the
+//! `raw` feature, anything else is handed to the camera RAW decoder ([`crate::raw`]).
 
 use std::io::Cursor;
 
@@ -41,11 +42,16 @@ pub fn decode(bytes: &[u8], limits: &DecodeLimits) -> Result<RgbImage> {
 
     match reader.format() {
         Some(f) if ACCEPTED.contains(&f) => {}
+        // camera RAW files are TIFF containers (CR2, NEF, ARW, DNG) or formats of their own
+        #[cfg(feature = "raw")]
+        _ => return crate::raw::decode_raw(bytes, limits),
+        #[cfg(not(feature = "raw"))]
         Some(f) => {
             return Err(Error::Decode(format!(
                 "định dạng {f:?} không được hỗ trợ (chỉ JPEG, PNG, WebP)"
             )));
         }
+        #[cfg(not(feature = "raw"))]
         None => return Err(Error::Decode("không nhận ra định dạng ảnh".into())),
     }
 

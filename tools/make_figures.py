@@ -329,6 +329,11 @@ STEP_NAMES = {
     "compose_over_white": "Ghép lên nền trắng",
     "decontaminate": "Khử viền màu",
     "postprocess_white": "Toàn bộ hậu xử lý (nền trắng)",
+    "resize_to_1024_linear": "Thu nhỏ về 1024×1024, tuyến tính",
+    "compose_over_white_linear": "Ghép lên nền trắng, tuyến tính",
+    "decontaminate_linear": "Khử viền màu, tuyến tính",
+    "kpi_srgb": "KPI: thu phóng + ánh xạ màu + ghép alpha (sRGB)",
+    "kpi_linear": "KPI: thu phóng + ánh xạ màu + ghép alpha (tuyến tính)",
 }
 if bd.exists():
     for tag, label in PYS:
@@ -384,6 +389,21 @@ if bd.exists():
         dec = statistics.median(r["decode_ms"] for r in e["images"])
         mp = statistics.median(r["megapixels"] for r in e["images"])
         table(["Chỉ số", "Giá trị"], [["Engine.remove, trung vị (ms)", fmt(e["median_remove_ms"])], ["Giải mã bằng Pillow, trung vị (ms)", fmt(dec)], ["Cỡ ảnh trung vị (MP)", f"{mp:.1f}"]])
+
+# ------------------------------------------------------------------ camera RAW files
+rw = RES / "raw" / "decode.json"
+if rw.exists():
+    r = json.loads(rw.read_text(encoding="utf-8"))
+    md.append(f"## Giải mã ảnh RAW: matteforge.decode so với rawpy {r.get('rawpy') or ''} (LibRaw, demosaic tuyến tính)\n")
+    table(
+        ["Tệp", "MP", "matteforge (ms)", "rawpy (ms)", "Nhanh hơn"],
+        [[f["file"], f"{f['megapixels']:.1f}", fmt(f["rust_ms"]), fmt(f.get("rawpy_ms", 0)), f"x{f.get('speedup', 0):.1f}"] for f in r["files"]],
+    )
+cli_raw = RES / "raw" / "cli_cpu.csv"
+if cli_raw.exists():
+    rr = rows(cli_raw)
+    md.append("## CLI trên ảnh RAW (CPU, mô hình 1024, nền trắng)\n")
+    table(list(rr[0].keys()), [list(x.values()) for x in rr])
 
 # ------------------------------------------------------------------ full DIS-TE evaluation
 fe = RES / "fulleval"

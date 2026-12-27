@@ -27,6 +27,15 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# One copyleft exception: rawloader (camera RAW decoding, feature `raw`) is LGPL-2.1. It is
+# used unmodified from crates.io and MatteForge's own source is public, so anyone can rebuild
+# the binaries against a modified rawloader, as the LGPL asks. Build with
+# --no-default-features --features bundled to leave it out entirely. (rawloader declares the
+# old SPDX id "LGPL-2.1", hence a harmless parse warning from cargo deny.)
+exceptions = [
+  { allow = ["LGPL-2.1"], crate = "rawloader" },
+]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
