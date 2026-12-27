@@ -1,0 +1,133 @@
+{
+  "runtime": {
+    "python": "3.14.4",
+    "free_threaded": false,
+    "gil_enabled": true,
+    "cpus": 16
+  },
+  "device": "cpu",
+  "model": "BiRefNet_lite.onnx",
+  "median_remove_ms": 5481.417356000065,
+  "images": [
+    {
+      "file": "1#Accessories#1#Bag#3811492306_4ae60c73b6_o.jpg",
+      "megapixels": 10.036224,
+      "decode_ms": 42.512570999861055,
+      "remove_ms": 5984.125790999997
+    },
+    {
+      "file": "1#Accessories#1#Bag#6815402415_e01c1a41e6_o.jpg",
+      "megapixels": 7.102464,
+      "decode_ms": 37.86026500006301,
+      "remove_ms": 5589.113575000056
+    },
+    {
+      "file": "1#Accessories#1#Bag#8567416130_6dba65c649_o.jpg",
+      "megapixels": 5.947392,
+      "decode_ms": 29.975494000154868,
+      "remove_ms": 5544.079372999931
+    },
+    {
+      "file": "1#Accessories#2#Clothes#59929516_35b0015d09_o.jpg",
+      "megapixels": 3.871488,
+      "decode_ms": 23.35893400004352,
+      "remove_ms": 5335.629632000064
+    },
+    {
+      "file": "1#Accessories#3#Eyeglasses#17289403611_8977c33e8a_o.jpg",
+      "megapixels": 13.37805,
+      "decode_ms": 57.66866499993739,
+      "remove_ms": 6062.668973999962
+    },
+    {
+      "file": "1#Accessories#3#Eyeglasses#4710367344_110c332442_o.jpg",
+      "megapixels": 9.980928,
+      "decode_ms": 58.34775599987552,
+      "remove_ms": 5901.478419999876
+    },
+    {
+      "file": "1#Accessories#3#Eyeglasses#9172881173_3b1bb8d2b7_o.jpg",
+      "megapixels": 10.077696,
+      "decode_ms": 45.11697099997036,
+      "remove_ms": 5857.779273000006
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#12836143775_48611ac321_o.jpg",
+      "megapixels": 4.411075,
+      "decode_ms": 26.791999999886684,
+      "remove_ms": 5511.296279000135
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#12836147075_09291d1d24_o.jpg",
+      "megapixels": 4.9152,
+      "decode_ms": 32.4156030001177,
+      "remove_ms": 5802.447922000056
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#230388948_90f4ee4295_o.jpg",
+      "megapixels": 5.038848,
+      "decode_ms": 26.899672000126884,
+      "remove_ms": 5397.029299999986
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#2672902168_cbb53e5c31_o.jpg",
+      "megapixels": 6.016,
+      "decode_ms": 66.12494699993476,
+      "remove_ms": 5451.538432999996
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#2744070193_1486582e8d_o.jpg",
+      "megapixels": 10.077696,
+      "decode_ms": 69.03255599991098,
+      "remove_ms": 5891.206880000027
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#3085220071_13f32e823c_o.jpg",
+      "megapixels": 2.577564,
+      "decode_ms": 13.493947999904776,
+      "remove_ms": 5274.357260999977
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#4592131110_a61d6243b0_o.jpg",
+      "megapixels": 2.90969,
+      "decode_ms": 14.247559000068577,
+      "remove_ms": 5135.283328000014
+    },
+    {
+      "file": "1#Accessories#5#Jewelry#5102999766_3df46be5af_o.jpg",
+      "megapixels": 5.081663,
+      "decode_ms": 23.7733419999131,
+      "remove_ms": 5251.36949900002
+    },
+    {
+      "file": "1#Accessories#6#Ring#25201843020_03a3da83c7_o.jpg",
+      "megapixels": 0.439216,
+      "decode_ms": 4.185869000139064,
+      "remove_ms": 5108.472656000004
+    },
+    {
+      "file": "1#Accessories#6#Ring#3097970069_4c2fc9fffe_o.jpg",
+      "megapixels": 2.102688,
+      "decode_ms": 11.582836000116004,
+      "remove_ms": 5194.969150999896
+    },
+    {
+      "file": "1#Accessories#6#Ring#3110565663_ef2de9fdab_o.jpg",
+      "megapixels": 3.206952,
+      "decode_ms": 17.107376000012664,
+      "remove_ms": 5180.263213999979
+    },
+    {
+      "file": "1#Accessories#7#Shoe#1498385_55e15a39eb_o.jpg",
+      "megapixels": 3.145728,
+      "decode_ms": 14.684003999946071,
+      "remove_ms": 5436.430625999947
+    },
+    {
+      "file": "1#Accessories#8#Watch#114334875_2f444befcc_o.jpg",
+      "megapixels": 7.962624,
+      "decode_ms": 43.11253400010173,
+      "remove_ms": 5716.921541999909
+    }
+  ]
+}

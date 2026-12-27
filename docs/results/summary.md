@@ -121,6 +121,49 @@
 | Tự xuất 512 | 99 | 0.7993 | 0.0364 |
 | Bản chính thức 1024 | 99 | 0.9281 | 0.0118 |
 
+## Thư viện Python: các bước trên ảnh 16 MP, CPython 3.14 (có GIL)
+
+| Bước | Pillow/NumPy (ms) | matteforge (ms) | Nhanh hơn |
+|---|---|---|---|
+| Thu nhỏ về 1024×1024 | 54.5 | 7.8 | x7.0 |
+| Phóng + chỉnh mặt nạ lên 16 MP | 91.0 | 13.4 | x6.8 |
+| Ghép RGBA | 98.4 | 14.4 | x6.9 |
+| Ghép lên nền trắng | 274.8 | 12.5 | x21.9 |
+| Khử viền màu | 10 629.1 | 1 413.0 | x7.5 |
+| Toàn bộ hậu xử lý (nền trắng) | 11 374.6 | 1 425.5 | x8.0 |
+
+Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): 0.56 µs
+
+## Thư viện Python: các bước trên ảnh 16 MP, CPython 3.15t (không GIL)
+
+| Bước | Pillow/NumPy (ms) | matteforge (ms) | Nhanh hơn |
+|---|---|---|---|
+| Thu nhỏ về 1024×1024 | 54.9 | 8.1 | x6.8 |
+| Phóng + chỉnh mặt nạ lên 16 MP | 73.6 | 13.9 | x5.3 |
+| Ghép RGBA | 92.7 | 14.8 | x6.3 |
+| Ghép lên nền trắng | 261.0 | 14.2 | x18.4 |
+| Khử viền màu | 9 159.1 | 1 384.0 | x6.6 |
+| Toàn bộ hậu xử lý (nền trắng) | 9 497.5 | 1 432.0 | x6.6 |
+
+Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): 0.52 µs
+
+## Thư viện Python: ThreadPoolExecutor, 32 ảnh 2048×1536, hậu xử lý nền trắng, mỗi lời gọi một lõi
+
+| Cấu hình | 1 luồng | 2 luồng | 4 luồng | 8 luồng | 16 luồng |
+|---|---|---|---|---|---|
+| matteforge, CPython 3.14 (có GIL) | 1.62 ảnh/s (x1.00) | 3.45 ảnh/s (x2.13) | 4.99 ảnh/s (x3.07) | 5.13 ảnh/s (x3.16) | 4.80 ảnh/s (x2.96) |
+| matteforge, CPython 3.15t (không GIL) | 1.62 ảnh/s (x1.00) | 3.23 ảnh/s (x1.99) | 4.92 ảnh/s (x3.03) | 5.27 ảnh/s (x3.25) | 4.85 ảnh/s (x2.99) |
+| Pillow/NumPy, CPython 3.14 (có GIL) | 0.66 ảnh/s (x1.00) | 0.93 ảnh/s (x1.40) | 0.98 ảnh/s (x1.49) | 0.86 ảnh/s (x1.30) | 0.75 ảnh/s (x1.14) |
+| Pillow/NumPy, CPython 3.15t (không GIL) | 0.70 ảnh/s (x1.00) | 0.97 ảnh/s (x1.39) | 1.03 ảnh/s (x1.47) | 0.90 ảnh/s (x1.28) | 0.83 ảnh/s (x1.19) |
+
+## Thư viện Python: Engine.remove trên 20 ảnh DIS-VD (cpu, BiRefNet_lite.onnx)
+
+| Chỉ số | Giá trị |
+|---|---|
+| Engine.remove, trung vị (ms) | 5 481 |
+| Giải mã bằng Pillow, trung vị (ms) | 28 |
+| Cỡ ảnh trung vị (MP) | 5.1 |
+
 ## Mô hình mặc định trên toàn bộ DIS-TE (GPU)
 
 | Tập | Số ảnh | IoU | MAE | F tại 0,5 | maxF |

@@ -319,6 +319,72 @@ if vd.exists():
     fig.savefig(FIG / "variants_quality.png")
     plt.close(fig)
 
+# ------------------------------------------------------------------ Python binding (crates/py)
+bd = RES / "binding"
+PYS = (("py314", "CPython 3.14 (có GIL)"), ("py315t", "CPython 3.15t (không GIL)"))
+STEP_NAMES = {
+    "resize_to_1024": "Thu nhỏ về 1024×1024",
+    "upscale_mask": "Phóng + chỉnh mặt nạ lên 16 MP",
+    "compose_rgba": "Ghép RGBA",
+    "compose_over_white": "Ghép lên nền trắng",
+    "decontaminate": "Khử viền màu",
+    "postprocess_white": "Toàn bộ hậu xử lý (nền trắng)",
+}
+if bd.exists():
+    for tag, label in PYS:
+        p = bd / f"micro_{tag}.json"
+        if p.exists():
+            m = json.loads(p.read_text(encoding="utf-8"))
+            md.append(f"## Thư viện Python: các bước trên ảnh 16 MP, {label}\n")
+            table(
+                ["Bước", "Pillow/NumPy (ms)", "matteforge (ms)", "Nhanh hơn"],
+                [[STEP_NAMES.get(k, k), fmt(v["python_ms"], 1), fmt(v["rust_ms"], 1), f"x{v['speedup']:.1f}"] for k, v in m["steps"].items()],
+            )
+            md.append(f"Chi phí một lời gọi qua ranh giới Python - Rust (ảnh 1×1): {m['call_overhead_us']:.2f} µs\n")
+    series = []  # (label, rows) in fixed order: Rust 3.14, Rust 3.15t, Python 3.14, Python 3.15t
+    for impl, impl_label in (("rust", "matteforge"), ("python", "Pillow/NumPy")):
+        for tag, label in PYS:
+            p = bd / f"threads_{tag}.json"
+            if p.exists():
+                t = json.loads(p.read_text(encoding="utf-8"))
+                if impl in t["results"]:
+                    series.append((f"{impl_label}, {label}", t["results"][impl], t))
+    if series:
+        t0 = series[0][2]
+        md.append(f"## Thư viện Python: ThreadPoolExecutor, {t0['images']} ảnh {t0['size'][0]}×{t0['size'][1]}, hậu xử lý nền trắng, mỗi lời gọi một lõi\n")
+        threads = [r["threads"] for r in series[0][1]]
+        table(
+            ["Cấu hình"] + [f"{n} luồng" for n in threads],
+            [[lab] + [f"{r['images_per_s']:.2f} ảnh/s (x{rows[0]['seconds'] / r['seconds']:.2f})" for r in rows] for lab, rows, _ in series],
+        )
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.5, 3.8))
+        colors, markers = (S1, S2, S3, S4), ("o", "s", "^", "D")
+        for (lab, rows, _), c, mk in zip(series, colors, markers):
+            th = [r["threads"] for r in rows]
+            a1.plot(th, [r["images_per_s"] for r in rows], color=c, linewidth=2, marker=mk, markersize=7, label=lab)
+            a2.plot(th, [rows[0]["seconds"] / r["seconds"] for r in rows], color=c, linewidth=2, marker=mk, markersize=7, label=lab)
+        ideal = [n for n in threads if n <= max(threads) * 0.55]
+        a2.plot(ideal, ideal, color=TEXT2, linewidth=1.2, linestyle="--", label="Lý tưởng (tuyến tính)")
+        for ax, ylab, title in ((a1, "Ảnh mỗi giây", "Thông lượng"), (a2, "Tăng tốc so với 1 luồng", "Tăng tốc")):
+            ax.set_xscale("log", base=2)
+            ax.set_xticks(threads, [str(n) for n in threads])
+            ax.set_xlabel("Số luồng Python (ThreadPoolExecutor)")
+            ax.set_ylabel(ylab)
+            ax.set_title(title, loc="left")
+            ax.set_ylim(bottom=0)
+        a2.set_ylim(0, max(threads) * 0.55)
+        a1.legend(fontsize=8)
+        fig.tight_layout()
+        fig.savefig(FIG / "binding_threads.png")
+        plt.close(fig)
+    p = bd / "engine_cpu.json"
+    if p.exists():
+        e = json.loads(p.read_text(encoding="utf-8"))
+        md.append(f"## Thư viện Python: Engine.remove trên {len(e['images'])} ảnh DIS-VD ({e['device']}, {e['model']})\n")
+        dec = statistics.median(r["decode_ms"] for r in e["images"])
+        mp = statistics.median(r["megapixels"] for r in e["images"])
+        table(["Chỉ số", "Giá trị"], [["Engine.remove, trung vị (ms)", fmt(e["median_remove_ms"])], ["Giải mã bằng Pillow, trung vị (ms)", fmt(dec)], ["Cỡ ảnh trung vị (MP)", f"{mp:.1f}"]])
+
 # ------------------------------------------------------------------ full DIS-TE evaluation
 fe = RES / "fulleval"
 if fe.exists():

@@ -1,0 +1,41 @@
+{
+  "runtime": {
+    "python": "3.15.3",
+    "free_threaded": true,
+    "gil_enabled": false,
+    "cpus": 16
+  },
+  "steps": {
+    "resize_to_1024": {
+      "python_ms": 54.89761449996422,
+      "rust_ms": 8.119480499885867,
+      "speedup": 6.7612225315075145
+    },
+    "upscale_mask": {
+      "python_ms": 73.57897600002161,
+      "rust_ms": 13.89929000004031,
+      "speedup": 5.2937219095225885
+    },
+    "compose_rgba": {
+      "python_ms": 92.70791300014025,
+      "rust_ms": 14.812125000048582,
+      "speedup": 6.258920512744537
+    },
+    "compose_over_white": {
+      "python_ms": 260.9532215000172,
+      "rust_ms": 14.17170399997758,
+      "speedup": 18.413679928710764
+    },
+    "decontaminate": {
+      "python_ms": 9159.084326000084,
+      "rust_ms": 1383.9896319998388,
+      "speedup": 6.617885072423108
+    },
+    "postprocess_white": {
+      "python_ms": 9497.519783999905,
+      "rust_ms": 1432.0185999999921,
+      "speedup": 6.632260072599586
+    }
+  },
+  "call_overhead_us": 0.5247091000001092
+}

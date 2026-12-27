@@ -12,9 +12,12 @@
 #   rss        RAM over 200 consecutive images (GPU and CPU)
 #   fulleval   GPU default model (FP16) on all 2000 DIS-TE images
 #   examples   example figures with real photos -> report/figures (not committed)
+#   binding    Python binding (crates/py): 16 MP steps, ThreadPoolExecutor scaling on CPython
+#              3.14 (GIL) and 3.15t (free-threaded), whole cut-out per image
 #
 # Needs: release builds (scripts/wsl.sh build, with and without CPU_ONLY), ~/torch (PyTorch
 # reference), ~/pybench (Pillow, NumPy, onnxruntime, rembg), DIS5K in ../data/DIS5K.
+# binding: the extension installed (maturin develop --release) in ~/pybench and ~/py315t.
 # DIS5K images are never copied into the repository (its licence forbids redistribution);
 # only numbers are written to docs/results.
 set -euo pipefail
@@ -28,6 +31,7 @@ W="$HOME/matteforge-work/exp"
 mkdir -p "$R" "$W"
 PY="$HOME/pybench/bin/python"
 TORCH_PY="$HOME/torch/bin/python"
+PYT="$HOME/py315t/bin/python"   # free-threaded CPython 3.15 (uv python install 3.15t)
 M1024="$ROOT/models/BiRefNet_lite.onnx"
 M512="$ROOT/models/BiRefNet_lite-512.onnx"
 MOFF="$ROOT/models/BiRefNet_lite-official.onnx"
@@ -207,6 +211,21 @@ step_examples() {
   gpu run "$d/im" "$d/cut" --jobs 1 --model "$M1024" --gpu | tail -1
   gpu run "$d/im" "$d/raw" --jobs 1 --model "$M1024" --gpu --no-decontaminate | tail -1
   "$PY" tools/make_examples.py "$d" "$ROOT/report/figures"
+}
+
+step_binding() {
+  local o="$R/binding"
+  mkdir -p "$o"
+  for v in py314:"$PY" py315t:"$PYT"; do
+    local tag=${v%%:*} py=${v#*:}
+    echo "== $tag: 16 MP"
+    "$py" tools/bench_binding.py micro --json "$o/micro_$tag.json"
+    echo "== $tag: ThreadPoolExecutor, 32 ảnh 2048x1536, mỗi lời gọi một lõi"
+    "$py" tools/bench_binding.py threads --json "$o/threads_$tag.json"
+  done
+  pick vd20 DIS-VD 20
+  echo "== Engine.remove, CPU, mô hình 1024"
+  "$PY" tools/bench_binding.py engine "$W/sets/vd20/im" --model "$M1024" --json "$o/engine_cpu.json"
 }
 
 # rembg reuses $U2NET_HOME/birefnet-general-lite.onnx without a checksum: link our export

@@ -41,6 +41,7 @@ place_date: HẢI PHÒNG - 2026
 | 23 | WSL | Windows Subsystem for Linux - chạy Linux bên trong Windows |
 | 24 | GIL | Global Interpreter Lock - khóa toàn cục của trình thông dịch Python |
 | 25 | SMT | Simultaneous Multithreading - siêu phân luồng, hai luồng chạy chung một nhân CPU |
+| 26 | ABI | Application Binary Interface - giao diện nhị phân giữa thư viện đã biên dịch và trình thông dịch |
 
 <!-- lists -->
 
@@ -48,9 +49,9 @@ place_date: HẢI PHÒNG - 2026
 
 Tách nền (xóa phông) là một trong những thao tác xử lý ảnh được dùng nhiều nhất hiện nay: ảnh sản phẩm cần nền trắng để đăng sàn thương mại điện tử, ảnh chân dung cần ghép lên nền mới, nhà thiết kế cần cắt chủ thể để làm poster. Các mô hình học sâu gần đây cho mặt nạ chính xác tới từng sợi tóc, nhưng thường được dùng qua các dịch vụ trực tuyến tính phí theo ảnh và buộc người dùng tải ảnh lên máy chủ của bên thứ ba, hoặc qua các công cụ Python chậm và nặng khi xử lý ảnh lớn.
 
-Báo cáo này trình bày đề tài "MatteForge-RS: web tách nền ảnh độ phân giải cao và xử lý ảnh hàng loạt, viết bằng Rust". Chương trình chạy hoàn toàn trên máy của người dùng: một tệp thực thi Rust vừa là máy chủ web (giao diện kéo thả, xem trước và sau, chọn nền) vừa có chế độ dòng lệnh để xử lý cả thư mục ảnh. Mô hình tách nền là BiRefNet_lite đã huấn luyện sẵn, chạy bằng ONNX Runtime trên CPU hoặc GPU; đề tài không huấn luyện mô hình mà tập trung vào tiền xử lý, hậu xử lý (tinh chỉnh viền, khử viền màu nền cũ), tối ưu tốc độ và đánh giá định lượng.
+Báo cáo này trình bày đề tài "MatteForge-RS: web tách nền ảnh độ phân giải cao và xử lý ảnh hàng loạt, viết bằng Rust". Chương trình chạy hoàn toàn trên máy của người dùng: một tệp thực thi Rust vừa là máy chủ web (giao diện kéo thả, xem trước và sau, chọn nền) vừa có chế độ dòng lệnh để xử lý cả thư mục ảnh. Lõi xử lý còn được đóng gói thành thư viện Python để các chương trình Python sẵn có gọi thẳng trên mảng NumPy. Mô hình tách nền là BiRefNet_lite đã huấn luyện sẵn, chạy bằng ONNX Runtime trên CPU hoặc GPU; đề tài không huấn luyện mô hình mà tập trung vào tiền xử lý, hậu xử lý (tinh chỉnh viền, khử viền màu nền cũ), tối ưu tốc độ và đánh giá định lượng.
 
-Bên cạnh chương trình, báo cáo so sánh: (1) mặt nạ của chương trình Rust với mô hình PyTorch gốc; (2) các biến thể của mô hình (bản ONNX chính thức, bản tự xuất lại, đầu vào 512, độ chính xác FP16); (3) cùng một chuỗi xử lý viết bằng Rust và bằng Python (Pillow, NumPy, onnxruntime), cùng công cụ rembg; (4) CPU và GPU; (5) khả năng tăng tốc theo số luồng và bộ nhớ khi xử lý hàng trăm ảnh liên tiếp.
+Bên cạnh chương trình, báo cáo so sánh: (1) mặt nạ của chương trình Rust với mô hình PyTorch gốc; (2) các biến thể của mô hình (bản ONNX chính thức, bản tự xuất lại, đầu vào 512, độ chính xác FP16); (3) cùng một chuỗi xử lý viết bằng Rust và bằng Python (Pillow, NumPy, onnxruntime), cùng công cụ rembg; (4) CPU và GPU; (5) khả năng tăng tốc theo số luồng và bộ nhớ khi xử lý hàng trăm ảnh liên tiếp; (6) gọi lõi Rust từ Python, trên cả CPython có GIL và không GIL.
 
 Báo cáo gồm bốn chương: Chương 1 giới thiệu bài toán; Chương 2 trình bày cơ sở lý thuyết; Chương 3 mô tả quá trình xây dựng chương trình; Chương 4 trình bày kết quả thực nghiệm và đánh giá. Mọi số liệu được sinh lại được bằng kịch bản `scripts/experiments.sh` trong mã nguồn.
 
@@ -125,7 +126,7 @@ Bảng 1.3. Chỉ tiêu nghiệm thu (KPI) và cách đo
 | RAM đỉnh | Không tăng vô hạn | RSS khi chạy 200 ảnh liên tiếp |
 | An toàn, độ bền | Không sập khi gặp tệp hỏng; audit sạch | Bộ test tệp lỗi, cargo-audit, cargo-deny |
 
-Ngoài phạm vi: huấn luyện mô hình, giải mã ảnh RAW, thư viện Python bằng PyO3, tài khoản người dùng và lưu lịch sử (các mục này được khung đề tài xếp vào phần mở rộng).
+Ngoài phạm vi: huấn luyện mô hình, giải mã ảnh RAW, tài khoản người dùng và lưu lịch sử. Thư viện Python bằng PyO3, được khung đề tài xếp vào phần mở rộng, đã được làm thêm (mục 3.8 và 4.10) để đáp ứng thêm yêu cầu "tăng tốc nút thắt của hệ sinh thái Python" trong mô tả gốc của đề tài.
 
 # CHƯƠNG 2. CƠ SỞ LÝ THUYẾT
 
@@ -192,7 +193,7 @@ Rust là ngôn ngữ biên dịch không dùng bộ dọn rác; quy tắc sở h
 
 ## 3.1. Kiến trúc chương trình và công nghệ sử dụng
 
-Chương trình là một workspace Cargo gồm ba crate (Hình 3.1). Crate `core` chứa toàn bộ xử lý ảnh và suy luận, tách khỏi phần web để kiểm thử và đo riêng. Crate `server` là máy chủ web axum: nhận tệp, gọi `core`, trả PNG hoặc zip và phục vụ giao diện đã được nhúng vào tệp thực thi. Crate `cli` là chương trình dòng lệnh cho cùng chức năng, cộng các lệnh đánh giá và đo hiệu năng. Python chỉ dùng ở các công cụ phụ trợ: xuất mô hình ONNX, tạo mặt nạ tham chiếu bằng PyTorch, bản Python để so sánh và vẽ biểu đồ.
+Chương trình là một workspace Cargo gồm bốn crate (Hình 3.1). Crate `core` chứa toàn bộ xử lý ảnh và suy luận, tách khỏi phần web để kiểm thử và đo riêng. Crate `server` là máy chủ web axum: nhận tệp, gọi `core`, trả PNG hoặc zip và phục vụ giao diện đã được nhúng vào tệp thực thi. Crate `cli` là chương trình dòng lệnh cho cùng chức năng, cộng các lệnh đánh giá và đo hiệu năng. Crate `py` là thư viện Python (PyO3) cho phép gọi thẳng `core` trên mảng NumPy từ mã Python (mục 3.8). Ngoài thư viện này, Python chỉ dùng ở các công cụ phụ trợ: xuất mô hình ONNX, tạo mặt nạ tham chiếu bằng PyTorch, bản Python để so sánh và vẽ biểu đồ.
 
 ![Hình 3.1. Kiến trúc tổng thể của MatteForge-RS](figures/architecture.png)
 
@@ -204,9 +205,10 @@ Bảng 3.1. Các công nghệ chính và vai trò trong chương trình
 | Suy luận | ort 2.0 (ONNX Runtime 1.31 trên CPU; 1.18.1 CUDA 11.8 trên GPU) | Chạy BiRefNet_lite, tự chọn GPU hoặc CPU |
 | Máy chủ web | axum 0.8, tokio 1.54, tower-http, rust-embed | API REST, giới hạn tải lên, nhúng giao diện vào tệp thực thi |
 | Dòng lệnh | clap 4.6, zip 9 | Xử lý thư mục, đánh giá mặt nạ, đo tăng tốc |
+| Thư viện Python | PyO3 0.30, rust-numpy 0.30, maturin 1.17 | Gọi lõi Rust trên mảng NumPy, nhả GIL, chạy được trên Python không GIL |
 | Giao diện | React 19, Vite, TailwindCSS 4, TypeScript | Kéo thả, so sánh trước/sau, chọn nền và mô hình |
 | Công cụ Python | PyTorch 2.16, transformers, onnxruntime, Pillow, NumPy | Xuất ONNX, mặt nạ tham chiếu, bản so sánh, biểu đồ |
-| Kiểm thử, an toàn | cargo test, criterion, vitest, cargo-audit, cargo-deny, GitHub Actions | Test đơn vị và tích hợp, đo hiệu năng, kiểm tra chuỗi cung ứng |
+| Kiểm thử, an toàn | cargo test, criterion, vitest, pytest, cargo-audit, cargo-deny, GitHub Actions | Test đơn vị và tích hợp, đo hiệu năng, kiểm tra chuỗi cung ứng |
 
 Toàn bộ chương trình được xây dựng và chạy trong WSL 2 (Ubuntu) trên Windows 11. Lý do là tính năng Smart App Control của Windows trên máy thực nghiệm chặn mọi tệp thực thi tự biên dịch chưa có chữ ký số; giao diện vẫn mở bằng trình duyệt trên Windows qua địa chỉ http://localhost:8080 vì WSL chuyển tiếp cổng.
 
@@ -292,19 +294,40 @@ Giao diện web gồm hai trang (Hình 3.2, Hình 3.3). Trang "Một ảnh" cho 
 
 Lệnh `matteforge run <thư mục vào> <thư mục ra>` xử lý cả thư mục ảnh (tùy chọn `--bg`, `--mask`, `--jobs`, `--gpu`, `--model`, `--csv` để ghi thời gian từng ảnh). Lệnh `matteforge eval <thư mục dự đoán> <thư mục nhãn>` tính IoU, MAE, F_β và maxF, ghi kết quả từng ảnh ra tệp CSV. Lệnh `matteforge scaling` đo thông lượng của các bước Rust với số luồng khác nhau, trong đó mô hình được thay bằng một phép phân ngưỡng rẻ để chỉ đo phần mã Rust. Lệnh `matteforge info` in trạng thái mô hình và thiết bị.
 
-## 3.8. Kiểm thử và an toàn
+## 3.8. Thư viện Python
 
-Bảng 3.3. Các nhóm kiểm thử
+Mô tả gốc của đề tài nhấn mạnh việc dùng Rust để tăng tốc phần nút thắt của các hệ thống Python sẵn có mà không phải viết lại cả hệ thống. Crate `py` đóng gói lõi xử lý thành mô-đun Python `matteforge` bằng PyO3 [23] và rust-numpy [24], build thành tệp wheel bằng maturin [25]. Một chương trình Python chỉ cần `pip install` tệp wheel rồi gọi `matteforge.Engine(...).remove(anh)` với ảnh là mảng NumPy; Bảng 3.3 liệt kê các hàm.
+
+Bảng 3.3. Các hàm của thư viện Python
+
+| Hàm | Đầu vào | Đầu ra |
+|---|---|---|
+| `Engine(model, gpu=False, input_size=1024, decontaminate=True, threads=0)` | Đường dẫn mô hình ONNX | Đối tượng giữ mô hình đã nạp, dùng chung được cho nhiều luồng |
+| `Engine.remove(image, background="transparent")` | Ảnh (H, W, 3) uint8 | Ảnh RGBA (H, W, 4), hoặc RGB (H, W, 3) trên màu nền |
+| `Engine.alpha(image)` | Ảnh (H, W, 3) | Mặt nạ (H, W) đúng độ phân giải gốc |
+| `resize`, `upscale_alpha`, `decontaminate`, `compose`, `postprocess` | Ảnh, mặt nạ | Từng bước của chuỗi xử lý, dùng được mà không cần mô hình |
+| `set_parallel(enabled)` | Có / không | Bật tắt việc chia một lời gọi ra mọi nhân CPU |
+
+Ba điểm thiết kế quyết định hiệu năng khi gọi từ Python:
+
+- Không sao chép dữ liệu ảnh qua ranh giới hai ngôn ngữ. Các hàm của `core` được viết lại thành dạng tổng quát theo vùng nhớ điểm ảnh (`Pixels`): nhận được cả ảnh do Rust sở hữu lẫn một vùng nhớ mượn (`&[u8]`). Mảng NumPy liền mạch theo hàng (C-contiguous) được Rust đọc tại chỗ; mảng có bố cục khác (cắt lát, thứ tự Fortran, có kênh alpha) được sắp lại một lần. Ngược lại, vùng nhớ Rust cấp cho kết quả được giao luôn cho mảng NumPy trả về, không chép. Test kiểm tra điều này bằng cách so địa chỉ vùng nhớ Rust đọc với địa chỉ dữ liệu của mảng.
+- Nhả GIL trong lúc tính. Mọi hàm gọi `Python::detach` trước khi xử lý, nên trong lúc Rust làm việc các luồng Python khác vẫn chạy; nhiều luồng `ThreadPoolExecutor` xử lý nhiều ảnh cùng lúc thực sự song song. Khi người dùng đã tự chia ảnh cho nhiều luồng, `set_parallel(False)` cho mỗi lời gọi chạy trên một lõi riêng (mỗi luồng Python có bể rayon một luồng của riêng nó) thay vì mọi lời gọi cùng tranh nhau bể luồng chung.
+- Chạy được trên Python không GIL. CPython 3.14 trở đi có bản "free-threaded" bỏ hẳn GIL (PEP 703 [26]); một mô-đun mở rộng không khai báo an toàn sẽ làm trình thông dịch bật lại GIL khi được nạp, kèm cảnh báo. Mô-đun `matteforge` khai báo `gil_used = false`: trình biên dịch Rust đã bảo đảm các kiểu dùng chung giữa luồng là `Send` và `Sync`, nên việc khai báo này không cần thêm khóa nào. Thư viện được build theo ABI ổn định: một wheel `abi3` cho mọi CPython có GIL từ 3.10, và một wheel `abi3t` (PEP 803 [27]) cho CPython từ 3.15, kể cả bản không GIL.
+
+## 3.9. Kiểm thử và an toàn
+
+Bảng 3.4. Các nhóm kiểm thử
 
 | Nhóm | Nội dung | Số test |
 |---|---|---|
-| Đơn vị, lõi xử lý | Kích thước và khoảng giá trị của tensor; bảng tra alpha; ghép RGBA và ghép nền màu trên ảnh nhỏ tự tạo (so với công thức từng điểm); bộ lọc hộp so với cách tính trực tiếp; khử viền màu xóa được ánh màu nền; sigmoid; IoU, MAE, F_β; xử lý hàng loạt giữ đúng thứ tự | 32 |
+| Đơn vị, lõi xử lý | Kích thước và khoảng giá trị của tensor; bảng tra alpha; ghép RGBA và ghép nền màu trên ảnh nhỏ tự tạo (so với công thức từng điểm); bộ lọc hộp so với cách tính trực tiếp; khử viền màu xóa được ánh màu nền; sigmoid; IoU, MAE, F_β; xử lý hàng loạt giữ đúng thứ tự; ảnh mượn từ vùng nhớ ngoài và ảnh do Rust sở hữu cho kết quả giống hệt | 33 |
 | Trường hợp biên | Ảnh xoay theo EXIF (tự tạo tệp JPEG có thẻ Orientation), ảnh xám, ảnh có kênh alpha, ảnh 1×1, 1×2000, 3000×2, ảnh quá lớn, tệp hỏng và tệp bị cắt cụt, tệp PNG đổi đuôi | (trong số trên) |
 | API | Thiếu tệp, màu nền sai, tệp hỏng, tệp quá giới hạn, mô hình chưa nạp, đường dẫn API không tồn tại, tên tệp tiếng Việt, đổi mô hình | 9 |
-| Chất lượng (cần mô hình) | Mặt nạ Rust so với PyTorch: IoU ≥ 0,99 và MAE ≤ 0,005; ảnh không có chủ thể rõ (ảnh phẳng, ảnh nhiễu) không gây lỗi; nạp lại mô hình nhiều lần trong một tiến trình | 3 |
+| Chất lượng (cần mô hình) | Mặt nạ Rust so với PyTorch: IoU ≥ 0,99 và MAE ≤ 0,005; ảnh không có chủ thể rõ (ảnh phẳng, ảnh nhiễu) không gây lỗi; nạp lại mô hình nhiều lần trong một tiến trình; mặt nạ của ảnh truyền dạng mảng trùng mặt nạ của cùng ảnh truyền dạng tệp | 4 |
 | Giao diện | Chuyển màu, tên tệp tải về, tham số nền, ước lượng thời gian | 8 |
+| Thư viện Python (pytest, chạy trên 3.14 và 3.15t) | Mảng liền mạch được đọc tại chỗ (so địa chỉ vùng nhớ), mảng cắt lát, thứ tự Fortran, RGBA cho cùng kết quả; mảng kết quả dùng vùng nhớ Rust; ghép alpha khớp công thức NumPy; đầu vào sai ra `ValueError` hoặc `TypeError`; gọi từ 8 luồng cho kết quả giống gọi tuần tự; GIL vẫn tắt sau khi nạp mô-đun trên 3.15t; `Engine` dùng chung giữa các luồng | 19 |
 
-Các test cần mô hình tự bỏ qua khi máy không có tệp mô hình (180 MB, không đưa vào kho mã) hoặc không có ảnh DIS5K (giấy phép không cho phân phối lại), nên vẫn chạy được trên máy chủ CI. Mỗi lần đẩy mã lên GitHub, GitHub Actions chạy `cargo fmt`, `cargo clippy` (coi cảnh báo là lỗi), toàn bộ test, `cargo audit` (tra cơ sở dữ liệu lỗ hổng RustSec), `cargo deny` (giấy phép của mọi thư viện phụ thuộc, nguồn tải, phiên bản bị rút) và build giao diện.
+Các test cần mô hình tự bỏ qua khi máy không có tệp mô hình (180 MB, không đưa vào kho mã) hoặc không có ảnh DIS5K (giấy phép không cho phân phối lại), nên vẫn chạy được trên máy chủ CI. Mỗi lần đẩy mã lên GitHub, GitHub Actions chạy `cargo fmt`, `cargo clippy` (coi cảnh báo là lỗi), toàn bộ test, `cargo audit` (tra cơ sở dữ liệu lỗ hổng RustSec), `cargo deny` (giấy phép của mọi thư viện phụ thuộc, nguồn tải, phiên bản bị rút), build giao diện, và build thư viện Python bằng maturin rồi chạy pytest trên CPython 3.14 và 3.15t.
 
 # CHƯƠNG 4. THỰC NGHIỆM VÀ ĐÁNH GIÁ
 
@@ -501,11 +524,47 @@ Hình 4.6 là kết quả trên ba ảnh của DIS-VD với ba kiểu chủ th�
 
 ![Hình 4.7. Vùng viền khi ghép lên nền mới: ảnh gốc, không khử viền màu và có khử viền màu](../report/figures/decontamination.png)
 
-## 4.10. Đánh giá theo chỉ tiêu nghiệm thu
+## 4.10. Thư viện Python
 
-Bảng 4.12 đối chiếu kết quả với các chỉ tiêu nghiệm thu đặt ra ở Bảng 1.3.
+Mục này đo thư viện Python (mục 3.8) theo chỉ tiêu trong mô tả gốc của đề tài: các bước xử lý ảnh 16 MP gọi từ Python phải nhanh hơn nhiều so với Pillow/NumPy, và chạy nhiều luồng Python (`ThreadPoolExecutor`) phải tăng tốc theo số lõi mà không làm trình thông dịch bật lại GIL. Mọi phép đo chạy trên cả CPython 3.14 có GIL (wheel `abi3`) và CPython 3.15t không GIL (wheel `abi3t`) bằng `tools/bench_binding.py`; phía Python dùng đúng các hàm Pillow/NumPy của bản Python so sánh ở mục 4.5.
 
-Bảng 4.12. Kết quả theo chỉ tiêu nghiệm thu
+Bảng 4.12. Các bước trên ảnh 16 MP gọi từ Python (trung vị, ms)
+
+| Bước | Pillow/NumPy (3.14) | matteforge (3.14) | Nhanh hơn | Pillow/NumPy (3.15t) | matteforge (3.15t) | Nhanh hơn |
+|---|---|---|---|---|---|---|
+| Thu nhỏ về 1024×1024 | 54,5 | 7,8 | 7,0 | 54,9 | 8,1 | 6,8 |
+| Phóng và chỉnh mặt nạ lên 16 MP | 91,0 | 13,4 | 6,8 | 73,6 | 13,9 | 5,3 |
+| Ghép RGBA | 98,4 | 14,4 | 6,9 | 92,7 | 14,8 | 6,3 |
+| Ghép lên nền trắng | 274,8 | 12,5 | 21,9 | 261,0 | 14,2 | 18,4 |
+| Khử viền màu | 10.629 | 1.413 | 7,5 | 9.159 | 1.384 | 6,6 |
+| Toàn bộ hậu xử lý (nền trắng) | 11.375 | 1.426 | 8,0 | 9.498 | 1.432 | 6,6 |
+
+Thời gian của matteforge khi gọi từ Python gần như bằng thời gian đo thẳng trong Rust bằng criterion ở Bảng 4.7 (thu nhỏ 7,7 ms, ghép RGBA 14,4 ms, khử viền 1.390 ms). Một lời gọi qua ranh giới hai ngôn ngữ chỉ tốn khoảng 0,5 µs (đo bằng 20.000 lời gọi trên ảnh 1×1); vì ảnh không bị sao chép, không có chi phí nào tăng theo kích thước ảnh. Mô tả gốc của đề tài đặt mục tiêu nhanh hơn Pillow ít nhất 10 lần; kết quả vượt mức này ở bước ghép lên nền màu (18 - 22 lần), còn thu phóng và ghép RGBA chỉ nhanh hơn 5 - 7 lần, vì các thao tác này trong Pillow vốn đã là mã C tối ưu, phần chênh lệch còn lại đến từ lệnh SIMD và việc chia luồng. Theo mục tiêu "nhanh hơn rõ rệt" của khung xây dựng đề tài thì mọi bước đều đạt.
+
+Bảng 4.13 đo thông lượng khi chương trình Python tự chia ảnh cho nhiều luồng: 32 ảnh 2048×1536, mỗi ảnh qua toàn bộ hậu xử lý (phóng mặt nạ, khử viền, ghép nền trắng). Với matteforge, `set_parallel(False)` được bật để mỗi lời gọi chỉ dùng một lõi; như vậy mọi mức tăng tốc đều do các luồng Python chạy cùng lúc, điều chỉ xảy ra khi lời gọi nhả GIL hoặc khi không có GIL.
+
+Bảng 4.13. Thông lượng theo số luồng Python (ảnh/giây, trong ngoặc là tăng tốc so với 1 luồng)
+
+| Cấu hình | 1 luồng | 2 luồng | 4 luồng | 8 luồng | 16 luồng |
+|---|---|---|---|---|---|
+| matteforge, 3.14 (có GIL) | 1,62 (1,00) | 3,45 (2,13) | 4,99 (3,07) | 5,13 (3,16) | 4,80 (2,96) |
+| matteforge, 3.15t (không GIL) | 1,62 (1,00) | 3,23 (1,99) | 4,92 (3,03) | 5,27 (3,25) | 4,85 (2,99) |
+| Pillow/NumPy, 3.14 (có GIL) | 0,66 (1,00) | 0,93 (1,40) | 0,98 (1,49) | 0,86 (1,30) | 0,75 (1,14) |
+| Pillow/NumPy, 3.15t (không GIL) | 0,70 (1,00) | 0,97 (1,39) | 1,03 (1,47) | 0,90 (1,28) | 0,83 (1,19) |
+
+![Hình 4.8. Thông lượng và tăng tốc theo số luồng Python](figures/binding_threads.png)
+
+Với matteforge, các luồng Python tăng tốc gần tuyến tính tới 2 luồng (2,0 - 2,1 lần), đạt khoảng 3 lần với 4 luồng và bão hòa ở 3,2 - 3,3 lần, trên cả hai trình thông dịch. Đường tăng tốc này gần như trùng với đường của chính các bước Rust khi chạy trong chương trình dòng lệnh (Bảng 4.10), nghĩa là gọi từ Python không làm mất khả năng chạy song song: giới hạn còn lại là phần cứng (băng thông RAM, nhân siêu phân luồng) như đã phân tích ở mục 4.7, không phải GIL. Trên CPython 3.15t, `sys._is_gil_enabled()` vẫn trả về `False` sau khi nạp mô-đun, và chạy với `-W error` (biến mọi cảnh báo thành lỗi) không gặp cảnh báo bật lại GIL nào.
+
+Bản Pillow/NumPy chỉ tăng tốc tối đa khoảng 1,5 lần rồi chậm lại khi tăng số luồng, và bỏ GIL (3.15t) gần như không giúp gì. Lý do là NumPy vốn đã nhả GIL bên trong mỗi phép tính trên mảng lớn, nên GIL không phải nút thắt của nó; điều giới hạn nhiều khả năng là mỗi phép tính NumPy tạo ra một mảng tạm cỡ cả ảnh (nhiều mặt phẳng float32), khiến các luồng tranh nhau băng thông bộ nhớ và bộ cấp phát. Ở mức tốt nhất của mỗi bên, matteforge xử lý được 5,27 ảnh/giây so với 1,03 ảnh/giây của Pillow/NumPy (gấp 5,1 lần).
+
+Cuối cùng, toàn bộ quá trình tách nền một ảnh qua `Engine.remove` (CPU, mô hình 1024, 20 ảnh DIS-VD trung bình 5 MP, không tính giải mã bằng Pillow mất 28 ms) có thời gian trung vị 5.481 ms, ngang với phần suy luận cộng hậu xử lý của chương trình dòng lệnh ở Bảng 4.8 (4.902 + 391 ms; chênh khoảng 3%, trong phạm vi dao động giữa các lần đo suy luận). Một chương trình Python dùng thư viện này nhận được đúng tốc độ của chương trình Rust, so với 9,1 giây mỗi ảnh của bản Python thuần.
+
+## 4.11. Đánh giá theo chỉ tiêu nghiệm thu
+
+Bảng 4.14 đối chiếu kết quả với các chỉ tiêu nghiệm thu đặt ra ở Bảng 1.3, cộng thêm chỉ tiêu của thư viện Python lấy từ mô tả gốc của đề tài.
+
+Bảng 4.14. Kết quả theo chỉ tiêu nghiệm thu
 
 | Chỉ tiêu | Mục tiêu | Kết quả | Đánh giá |
 |---|---|---|---|
@@ -515,14 +574,16 @@ Bảng 4.12. Kết quả theo chỉ tiêu nghiệm thu
 | Xử lý hàng loạt | Tăng tốc gần tuyến tính tới một ngưỡng | 1,7 lần với 2 luồng, 2,9 lần với 4 luồng, bão hòa khoảng 3 lần từ 8 luồng | Đạt, ngưỡng 4 luồng |
 | RAM đỉnh | Không tăng vô hạn | 200 ảnh: đỉnh 3,7 GB (CPU), 5,4 GB (GPU), không tăng theo thời gian | Đạt |
 | An toàn, độ bền | Không sập khi gặp tệp hỏng; audit sạch | Test tệp hỏng, cắt cụt, giả mạo, quá lớn đều trả lỗi đúng; 2.000 ảnh DIS-TE không lỗi ngoài 1 ảnh quá 64 MP bị từ chối đúng thiết kế; cargo-audit không có lỗ hổng (một cảnh báo thư viện phụ thuộc gián tiếp không còn bảo trì), cargo-deny đạt | Đạt |
+| Thư viện Python (mô tả gốc của đề tài) | Các bước ảnh 16 MP nhanh hơn PIL ≥ 10 lần; đa luồng Python tăng tốc theo số lõi, không bật lại GIL | Nhanh hơn 5,3 - 21,9 lần; 4 luồng Python tăng tốc 3,0 - 3,1 lần, trần 3,3 lần như chính các bước Rust; GIL vẫn tắt trên 3.15t | Đạt về đa luồng và GIL; mức 10 lần chỉ đạt ở bước ghép nền màu |
 
-## 4.11. Hạn chế
+## 4.12. Hạn chế
 
 - Các phép đo thời gian thực hiện trên một máy tính xách tay duy nhất trong WSL 2. GPU của máy chỉ chạy ở xung nhịp khoảng 975 MHz và 25 - 40 W trong suốt các phép đo (xa dưới mức tối đa của RTX 3060 Laptop), nên thời gian suy luận trên GPU là cận trên; trên máy để bàn hoặc ở chế độ hiệu năng cao, GPU sẽ nhanh hơn.
 - Bản ONNX chính thức chỉ được đo trên 25 ảnh mỗi tập vì mỗi ảnh mất khoảng 13 giây trên CPU; kết luận "chất lượng bằng bản tự xuất" dựa trên 99 ảnh chung.
 - Chất lượng chỉ được đánh giá trên DIS5K, nơi phần lớn chủ thể là đồ vật; chưa đánh giá riêng trên ảnh chân dung có tóc (ví dụ bộ P3M-10k), là trường hợp người dùng hay gặp.
 - Mô hình đầu vào 512 mất nhiều chất lượng; chưa thử cách chạy theo ô (chia ảnh lớn thành nhiều ô 1024) để giữ chi tiết mà vẫn nhanh.
-- Chương trình chưa có các phần mở rộng trong khung đề tài: giải mã ảnh RAW, thư viện Python qua PyO3, hàng đợi công việc và lưu lịch sử.
+- Chương trình chưa có giải mã ảnh RAW, hàng đợi công việc và lưu lịch sử. Thư viện Python chưa thu phóng trong không gian màu tuyến tính (linear sRGB) như mô tả gốc của đề tài gợi ý, và mới được build, kiểm thử trên Linux.
+- Trong thư viện Python, một `Engine` dùng chung cho nhiều luồng chỉ chạy song song phần xử lý ảnh; các lần suy luận đi qua cùng một phiên ONNX Runtime nên lần lượt từng ảnh (mỗi lần đã dùng nhiều luồng bên trong ONNX Runtime).
 
 # KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
 
@@ -534,7 +595,8 @@ Các kết quả chính:
 - Mặt nạ của chương trình Rust sát bản PyTorch gốc (IoU trung vị 0,996) và nhỉnh hơn PyTorch khi so với nhãn; trên toàn bộ 2.000 ảnh DIS-TE đạt IoU 0,912 và maxF từ 0,934 (TE4) đến 0,967 (TE2).
 - Các bước xử lý ảnh viết bằng Rust nhanh hơn Pillow và NumPy từ 6,6 đến 20,7 lần trên ảnh 16 MP; cả chuỗi xử lý trên CPU nhanh hơn bản Python 1,7 lần, và trên GPU chỉ còn 0,88 giây mỗi ảnh 5 MP (nhanh hơn bản Python trên CPU 10,4 lần).
 - Chạy được GPU trên driver cũ mà không phải cập nhật driver nhờ nạp ONNX Runtime lúc chạy; bản FP16 giữ nguyên chất lượng và giảm thời gian suy luận trên GPU khoảng 6 lần.
-- Chương trình xử lý hàng trăm ảnh liên tiếp với RAM ổn định, không sập khi gặp tệp hỏng hay ảnh quá lớn; có 52 test tự động và kiểm tra chuỗi cung ứng (cargo-audit, cargo-deny) trên GitHub Actions.
+- Lõi xử lý được đóng gói thành thư viện Python (PyO3): đọc mảng NumPy tại chỗ, nhả GIL, chạy được trên CPython không GIL; gọi từ Python nhanh ngang gọi thẳng trong Rust (chi phí mỗi lời gọi khoảng 0,5 µs), và nhiều luồng Python tăng tốc tới khoảng 3,2 lần như chính các bước Rust, trong khi bản Pillow/NumPy chỉ được 1,5 lần.
+- Chương trình xử lý hàng trăm ảnh liên tiếp với RAM ổn định, không sập khi gặp tệp hỏng hay ảnh quá lớn; có 73 test tự động và kiểm tra chuỗi cung ứng (cargo-audit, cargo-deny) trên GitHub Actions.
 
 Qua đề tài, có thể rút ra rằng với bài toán dùng mô hình học sâu, phần quyết định trải nghiệm người dùng không chỉ là mô hình: cách xuất mô hình làm thời gian suy luận thay đổi 2,5 lần, độ chính xác số FP16 thay đổi 6 lần trên GPU, và một lỗi tổ chức luồng ở phần hậu xử lý làm chậm 2 - 3 lần. Đo lường cẩn thận trên cùng dữ liệu cho từng thay đổi là cách duy nhất để biết thay đổi nào thực sự có ích.
 
@@ -543,7 +605,7 @@ Hướng phát triển tiếp theo:
 - Chạy theo ô (tiling) cho ảnh rất lớn để giữ chi tiết sợi tóc, dây mảnh mà mô hình 1024 bỏ sót.
 - Tối ưu tiếp bước khử viền màu: chỉ tính ở dải viền của mặt nạ, hoặc tính lượt bán kính lớn ở độ phân giải thấp.
 - Đánh giá trên ảnh chân dung (P3M-10k) và thử mô hình chuyên cho tóc.
-- Các phần mở rộng của khung đề tài: thư viện Python bằng PyO3, đọc ảnh RAW, hàng đợi công việc cho nhiều người dùng.
+- Các phần mở rộng còn lại: đọc ảnh RAW, thu phóng trong không gian màu tuyến tính, hàng đợi công việc cho nhiều người dùng, phát hành wheel của thư viện Python cho Windows và macOS.
 
 # TÀI LIỆU THAM KHẢO
 
@@ -590,5 +652,15 @@ Hướng phát triển tiếp theo:
 [21] P. Micikevicius, S. Narang, J. Alben, G. Diamos, E. Elsen, D. Garcia, B. Ginsburg, M. Houston, O. Kuchaiev, G. Venkatesh, H. Wu, "Mixed Precision Training", International Conference on Learning Representations (ICLR), 2018.
 
 [22] S. Klabnik, C. Nichols, The Rust Programming Language, No Starch Press; bản trực tuyến https://doc.rust-lang.org/book/.
+
+[23] PyO3 contributors, PyO3: Rust bindings for the Python interpreter (user guide), https://pyo3.rs.
+
+[24] PyO3 contributors, rust-numpy: PyO3-based Rust bindings of the NumPy C-API, https://github.com/PyO3/rust-numpy.
+
+[25] PyO3 contributors, maturin: build and publish crates with PyO3 bindings as Python packages, https://github.com/PyO3/maturin.
+
+[26] S. Gross, "PEP 703 - Making the Global Interpreter Lock Optional in CPython", Python Enhancement Proposals, 2023, https://peps.python.org/pep-0703/.
+
+[27] PEP 803, Python Enhancement Proposals: ABI ổn định `abi3t` dùng chung cho CPython có và không có GIL, được chấp thuận năm 2026, https://peps.python.org/pep-0803/.
 
 

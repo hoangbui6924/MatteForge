@@ -42,11 +42,13 @@ ax.axis("off")
 
 # users
 box(ax, 0.2, 7.4, 3.4, 2.1, "Trình duyệt", ["React + Vite + Tailwind", "kéo thả, so sánh trước/sau", "chọn nền, chọn mô hình"], fill=ORANGE_SOFT)
-box(ax, 0.2, 4.6, 3.4, 1.9, "Dòng lệnh", ["matteforge run / eval", "scaling / info (clap)"], fill=ORANGE_SOFT)
+box(ax, 0.2, 5.0, 3.4, 1.5, "Dòng lệnh", ["matteforge run / eval", "scaling / info (clap)"], fill=ORANGE_SOFT)
+box(ax, 0.2, 3.35, 3.4, 1.35, "Chương trình Python", ["mảng NumPy", "ThreadPoolExecutor"], fill=ORANGE_SOFT)
 
 # server
 box(ax, 5.0, 6.9, 3.9, 2.9, "crates/server (axum)", ["/api/remove  /api/mask", "/api/batch (zip)  /api/health", "chọn mô hình: quality / fast", "giới hạn tải lên, semaphore", "rust-embed: nhúng giao diện"], fill=BLUE_SOFT, edge=BLUE)
-box(ax, 5.0, 4.6, 3.9, 1.9, "crates/cli", ["đọc thư mục theo nhóm", "CSV thời gian, chỉ số"], fill=BLUE_SOFT, edge=BLUE)
+box(ax, 5.0, 5.0, 3.9, 1.5, "crates/cli", ["đọc thư mục theo nhóm", "CSV thời gian, chỉ số"], fill=BLUE_SOFT, edge=BLUE)
+box(ax, 5.0, 3.35, 3.9, 1.35, "crates/py (PyO3)", ["không sao chép, nhả GIL", "wheel abi3 / abi3t"], fill=BLUE_SOFT, edge=BLUE)
 
 # core pipeline
 ax.add_patch(FancyBboxPatch((10.2, 0.4), 7.6, 9.4, boxstyle="round,pad=0.02,rounding_size=0.2", fc="white", ec=BLUE, lw=1.4))
@@ -71,15 +73,18 @@ box(ax, 10.6, 0.6, 3.2, 0.95, "batch", ["rayon, zip, loi.txt"], fill=GRAY_SOFT)
 box(ax, 14.2, 0.6, 3.2, 0.95, "metrics", ["IoU, MAE, F_β"], fill=GRAY_SOFT)
 
 # model / runtime
-box(ax, 5.0, 0.6, 3.9, 2.6, "ONNX Runtime", ["CPU: 1.31 (liên kết sẵn)", "GPU: 1.18.1 + CUDA 11.8", "(nạp lúc chạy, load-dynamic)", "models/*.onnx (FP32, FP16)"], fill=AQUA_SOFT)
-box(ax, 0.2, 0.6, 3.4, 2.6, "tools/ (Python)", ["xuất ONNX từ PyTorch", "mặt nạ tham chiếu", "bản Python so sánh", "biểu đồ, báo cáo"], fill=GRAY_SOFT)
+box(ax, 5.0, 0.6, 3.9, 2.45, "ONNX Runtime", ["CPU: 1.31 (liên kết sẵn)", "GPU: 1.18.1 + CUDA 11.8", "(nạp lúc chạy, load-dynamic)", "models/*.onnx (FP32, FP16)"], fill=AQUA_SOFT)
+box(ax, 0.2, 0.6, 3.4, 2.45, "tools/ (Python)", ["xuất ONNX từ PyTorch", "mặt nạ tham chiếu", "bản Python so sánh", "biểu đồ, báo cáo"], fill=GRAY_SOFT)
 
 arrow(ax, (3.6, 8.45), (5.0, 8.45), "HTTP")
-arrow(ax, (3.6, 5.55), (5.0, 5.55))
+arrow(ax, (3.6, 5.75), (5.0, 5.75))
+arrow(ax, (3.6, 4.0), (5.0, 4.0))
 arrow(ax, (8.9, 8.6), (10.6, 8.65))
-arrow(ax, (8.9, 5.55), (10.6, 8.45), rad=-0.15)
+arrow(ax, (8.9, 5.75), (10.6, 8.45), rad=-0.15)
+# arrays skip decoding: straight to preprocess
+arrow(ax, (8.9, 4.0), (10.6, 7.1), rad=-0.15)
 arrow(ax, (10.6, 5.25), (8.9, 2.3), rad=0.1)
-arrow(ax, (3.6, 1.9), (5.0, 1.9), ".onnx")
+arrow(ax, (3.6, 1.8), (5.0, 1.8), ".onnx")
 
 fig.savefig(OUT / "architecture.png", dpi=170, bbox_inches="tight")
 print(OUT / "architecture.png")

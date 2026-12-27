@@ -1,0 +1,70 @@
+{
+  "runtime": {
+    "python": "3.15.3",
+    "free_threaded": true,
+    "gil_enabled": false,
+    "cpus": 16
+  },
+  "parallel_calls": false,
+  "images": 32,
+  "size": [
+    2048,
+    1536
+  ],
+  "results": {
+    "rust": [
+      {
+        "threads": 1,
+        "seconds": 19.74109317800003,
+        "images_per_s": 1.6209841932999742
+      },
+      {
+        "threads": 2,
+        "seconds": 9.900913658000036,
+        "images_per_s": 3.232024952984383
+      },
+      {
+        "threads": 4,
+        "seconds": 6.506721205000076,
+        "images_per_s": 4.917991564693085
+      },
+      {
+        "threads": 8,
+        "seconds": 6.06672099299999,
+        "images_per_s": 5.2746780405630656
+      },
+      {
+        "threads": 16,
+        "seconds": 6.6010975470001085,
+        "images_per_s": 4.8476787037547275
+      }
+    ],
+    "python": [
+      {
+        "threads": 1,
+        "seconds": 45.761929402000085,
+        "images_per_s": 0.6992712155751326
+      },
+      {
+        "threads": 2,
+        "seconds": 32.91612305600006,
+        "images_per_s": 0.9721679538491983
+      },
+      {
+        "threads": 4,
+        "seconds": 31.210721618999965,
+        "images_per_s": 1.025288693758351
+      },
+      {
+        "threads": 8,
+        "seconds": 35.72176653400015,
+        "images_per_s": 0.8958123604985281
+      },
+      {
+        "threads": 16,
+        "seconds": 38.598783970999875,
+        "images_per_s": 0.829041661624426
+      }
+    ]
+  }
+}
