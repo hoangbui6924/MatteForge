@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { Gauge, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { getHealth, type Device } from "@/api";
+import { Group } from "@/components/Workspace";
 
 const KEY = "matteforge.model";
 
@@ -38,8 +39,8 @@ export function ModelPicker({ value, onChange, disabled }: { value?: string; onC
   const models = data?.models ?? [];
   if (models.length < 2) return null;
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="font-medium text-fg-muted">Mô hình:</span>
+    <Group label="Mô hình">
+      <div className="grid gap-1.5 text-sm">
       {models.map((m) => {
         const Icon = m.id === "fast" ? Gauge : Sparkles;
         return (
@@ -50,7 +51,7 @@ export function ModelPicker({ value, onChange, disabled }: { value?: string; onC
             onClick={() => onChange(m.id)}
             title={m.id === "fast" ? "Đầu vào 512 px: nhanh hơn khoảng 4 lần, viền kém chi tiết hơn" : "Đầu vào 1024 px: giữ chi tiết sợi tóc, viền mảnh"}
             className={clsx(
-              "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 transition disabled:opacity-50",
+              "inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition disabled:opacity-50",
               value === m.id ? "border-primary bg-primary-soft text-primary-strong" : "border-border bg-surface hover:border-primary/60",
             )}
           >
@@ -58,6 +59,7 @@ export function ModelPicker({ value, onChange, disabled }: { value?: string; onC
           </button>
         );
       })}
-    </div>
+      </div>
+    </Group>
   );
 }

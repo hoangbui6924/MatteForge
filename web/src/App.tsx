@@ -11,22 +11,17 @@ export function App() {
   const [tab, setTab] = useState<Tab>("single");
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-3">
-            <img src="/favicon.svg" alt="" className="size-9" />
-            <div>
-              <h1 className="text-lg font-bold text-navy">MatteForge-RS</h1>
-              <p className="text-sm text-fg-muted">Tách nền ảnh độ phân giải cao · lõi Rust + BiRefNet</p>
-            </div>
+    <div className="flex h-dvh flex-col">
+      {/* one slim bar: brand, tabs, server status */}
+      <header className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-border bg-surface px-4 py-2">
+        <div className="flex items-center gap-2.5">
+          <img src="/favicon.svg" alt="" className="size-7" />
+          <div className="leading-tight">
+            <h1 className="text-base font-bold text-navy">MatteForge-RS</h1>
+            <p className="hidden text-xs text-fg-muted lg:block">Tách nền ảnh độ phân giải cao · lõi Rust + BiRefNet</p>
           </div>
-          <HealthBadge />
         </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-5 py-6">
-        <nav className="mb-6 inline-flex rounded-lg border border-border bg-surface p-1">
+        <nav className="inline-flex rounded-lg bg-muted p-0.5">
           {(
             [
               ["single", "Một ảnh", ImageIcon],
@@ -38,20 +33,25 @@ export function App() {
               type="button"
               onClick={() => setTab(id)}
               className={clsx(
-                "inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition",
-                tab === id ? "bg-primary text-white" : "text-fg-muted hover:text-fg",
+                "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition",
+                tab === id ? "bg-primary text-white shadow-sm" : "text-fg-muted hover:text-fg",
               )}
             >
               <Icon className="size-4" /> {label}
             </button>
           ))}
         </nav>
+        <div className="ml-auto">
+          <HealthBadge />
+        </div>
+      </header>
 
+      <main className="min-h-0 flex-1 overflow-y-auto md:overflow-hidden">
         {/* keep both mounted so switching tabs does not lose work in progress */}
-        <div hidden={tab !== "single"}>
+        <div hidden={tab !== "single"} className="h-full">
           <SinglePage />
         </div>
-        <div hidden={tab !== "batch"}>
+        <div hidden={tab !== "batch"} className="h-full">
           <BatchPage />
         </div>
       </main>

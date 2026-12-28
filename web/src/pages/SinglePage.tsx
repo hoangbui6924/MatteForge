@@ -7,14 +7,18 @@ import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
 import { useModelReady } from "@/components/HealthBadge";
 import { ModelPicker, useModelChoice } from "@/components/ModelPicker";
+import { Facts, Group, Workspace } from "@/components/Workspace";
 import { TRANSPARENT, flattenOnColor, type Background } from "@/lib/background";
-import { saveBlob } from "@/lib/download";
+import { formatBytes, saveBlob } from "@/lib/download";
+
+const BTN = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm hover:border-primary/60 disabled:opacity-50";
 
 export function SinglePage() {
-  const { ready, error: modelError } = useModelReady();
+  const { ready, error: modelError, device } = useModelReady();
   const [model, setModel] = useModelChoice();
   const [file, setFile] = useState<File | null>(null);
   const [original, setOriginal] = useState<string | null>(null);
+  const [size, setSize] = useState<[number, number] | null>(null);
   const [result, setResult] = useState<(ImageResult & { url: string }) | null>(null);
   const [bg, setBg] = useState<Background>(TRANSPARENT);
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,8 +33,11 @@ export function SinglePage() {
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
-    setFile(f);
-    setOriginal(URL.createObjectURL(f));
+    if (f !== file) {
+      setFile(f);
+      setOriginal(URL.createObjectURL(f));
+      setSize(null);
+    }
     setResult(null);
     setError(null);
     setBusy("Đang tách nền");
@@ -69,75 +76,112 @@ export function SinglePage() {
     abort.current?.abort();
     setFile(null);
     setOriginal(null);
+    setSize(null);
     setResult(null);
     setError(null);
     setBusy(null);
   }
 
-  return (
-    <div className="space-y-5">
-      {!ready && modelError && (
-        <p className="rounded-lg bg-warning-soft px-4 py-3 text-sm text-warning">Máy chủ chưa nạp được mô hình: {modelError}</p>
-      )}
-
-      {!file && <DropZone onFiles={(fs) => start(fs[0])} />}
-
+  const t = result?.timings;
+  const side = (
+    <>
+      <Group label="Nền">
+        <BackgroundPicker value={bg} onChange={setBg} />
+      </Group>
+      <ModelPicker
+        value={model}
+        disabled={!!busy}
+        onChange={(id) => {
+          setModel(id);
+          if (file) void start(file, id); // show the same photo with the other model
+        }}
+      />
+      <Group label="Tải về">
+        <button
+          type="button"
+          disabled={!result}
+          onClick={download}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
+        >
+          <Download className="size-4" /> Tải PNG
+        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" disabled={!file || !!busy} onClick={downloadMask} className={BTN}>
+            <ScanLine className="size-4" /> Mặt nạ
+          </button>
+          <button type="button" disabled={!file} onClick={reset} className={BTN}>
+            <RotateCcw className="size-4" /> Ảnh khác
+          </button>
+        </div>
+      </Group>
       {file && (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <BackgroundPicker value={bg} onChange={setBg} />
-              <ModelPicker
-                value={model}
-                disabled={!!busy}
-                onChange={(id) => {
-                  setModel(id);
-                  if (file) void start(file, id); // show the same photo with the other model
-                }}
-              />
-            </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={reset} className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:border-primary/60">
-                <RotateCcw className="size-4" /> Ảnh khác
-              </button>
-              <button
-                type="button"
-                disabled={!file || !!busy}
-                onClick={downloadMask}
-                className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:border-primary/60 disabled:opacity-50"
-              >
-                <ScanLine className="size-4" /> Tải mặt nạ
-              </button>
-              <button
-                type="button"
-                disabled={!result}
-                onClick={download}
-                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
-              >
-                <Download className="size-4" /> Tải PNG
-              </button>
-            </div>
-          </div>
-
-          {busy && (
-            <div className="rounded-xl border border-border bg-surface p-6 text-center">
-              <Elapsed label={busy} />
-              <p className="mt-2 text-sm text-fg-muted">Trên CPU, một ảnh mất khoảng 10–30 giây.</p>
-            </div>
-          )}
-          {error && <p className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>}
-
-          {original && result && <CompareSlider before={original} after={result.url} background={bg} />}
-
-          {result?.timings && (
-            <p className="text-center font-mono text-xs text-fg-muted">
-              tổng {result.timings.total_ms.toFixed(0)} ms · giải mã {result.timings.decode_ms.toFixed(0)} · tiền xử lý{" "}
-              {result.timings.preprocess_ms.toFixed(0)} · suy luận {result.timings.infer_ms.toFixed(0)} · hậu xử lý{" "}
-              {result.timings.postprocess_ms.toFixed(0)} · mã hóa {result.timings.encode_ms.toFixed(0)}
-            </p>
-          )}
-        </>
+        <Group label="Ảnh">
+          <Facts
+            rows={[
+              ["Tệp", file.name],
+              ["Dung lượng", formatBytes(file.size)],
+              ...(size ? ([["Kích thước", `${size[0]} × ${size[1]}`]] as [string, string][]) : []),
+            ]}
+          />
+        </Group>
       )}
-    </div>
+      {t && (
+        <Group label="Thời gian (ms)">
+          <Facts
+            rows={[
+              ["Giải mã", t.decode_ms.toFixed(0)],
+              ["Tiền xử lý", t.preprocess_ms.toFixed(0)],
+              ["Suy luận", t.infer_ms.toFixed(0)],
+              ["Hậu xử lý", t.postprocess_ms.toFixed(0)],
+              ["Mã hóa PNG", t.encode_ms.toFixed(0)],
+              ["Tổng", t.total_ms.toFixed(0)],
+            ]}
+          />
+        </Group>
+      )}
+    </>
+  );
+
+  return (
+    <Workspace side={side}>
+      {!ready && modelError && (
+        <p className="absolute inset-x-3 top-3 z-10 rounded-lg bg-warning-soft px-4 py-2 text-sm text-warning">
+          Máy chủ chưa nạp được mô hình: {modelError}
+        </p>
+      )}
+
+      {!file && (
+        <div className="absolute inset-3">
+          <DropZone onFiles={(fs) => start(fs[0])} />
+        </div>
+      )}
+
+      {file && original && (
+        <div className="absolute inset-3 flex items-center justify-center [container-type:size]">
+          {result ? (
+            <CompareSlider before={original} after={result.url} background={bg} />
+          ) : (
+            // the photo itself, dimmed, while the server works on it
+            <img
+              src={original}
+              alt="Ảnh gốc"
+              onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
+              className="size-full object-contain opacity-40"
+            />
+          )}
+          {/* keep measuring the size when the cutout is shown first */}
+          {result && !size && (
+            <img src={original} alt="" hidden onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
+          )}
+          {busy && (
+            <div className="absolute flex flex-col items-center gap-1 rounded-xl bg-surface/95 px-5 py-3 text-center shadow-md">
+              <Elapsed label={busy} />
+              {device === "cpu" && <p className="text-xs text-fg-muted">Trên CPU, một ảnh mất khoảng 10–30 giây.</p>}
+            </div>
+          )}
+          {error && <p className="absolute inset-x-0 top-0 rounded-lg bg-danger-soft px-4 py-2 text-sm text-danger">{error}</p>}
+        </div>
+      )}
+    </Workspace>
   );
 }
