@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert, Download, LoaderCircle } from "lucide-react";
-import clsx from "clsx";
+import { Compare, type CompareMode } from "@/components/Compare";
 import type { Background } from "@/lib/background";
 
 export interface SplitItem {
@@ -14,10 +14,11 @@ export interface SplitItem {
 }
 
 /**
- * Two panes side by side, the original on the left and the result on the right, with a bar
- * under them to move through the batch (also ← / → on the keyboard).
+ * One photo of the batch compared with its result (drag handle or two panes side by side), with
+ * a bar under it to move through the batch (also ← / → on the keyboard).
  */
-export function SplitView({
+export function BatchViewer({
+  mode,
   items,
   index,
   background,
@@ -25,6 +26,7 @@ export function SplitView({
   onIndex,
   onDownload,
 }: {
+  mode: CompareMode;
   items: SplitItem[];
   index: number;
   background: Background;
@@ -50,15 +52,15 @@ export function SplitView({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
-        <Pane label="Ảnh gốc">
-          <Fit key={it.original} src={it.original} alt={`Ảnh gốc ${it.path}`} />
-        </Pane>
-        <Pane label={resultLabel}>
-          {it.status === "done" && it.result ? (
-            <Fit key={it.result} src={it.result} alt={`${resultLabel} ${it.path}`} background={background} />
-          ) : (
-            <div className="flex flex-col items-center gap-2 px-6 text-center text-sm text-fg-muted">
+      <div className="relative min-h-0 flex-1">
+        <Compare
+          mode={mode}
+          original={it.original}
+          result={it.status === "done" ? it.result : undefined}
+          background={background}
+          resultLabel={resultLabel}
+          placeholder={
+            <div className="flex flex-col items-center gap-2 text-sm text-fg-muted">
               {it.status === "running" && (
                 <>
                   <LoaderCircle className="size-8 animate-spin text-primary" /> Đang xử lý…
@@ -72,8 +74,8 @@ export function SplitView({
                 </>
               )}
             </div>
-          )}
-        </Pane>
+          }
+        />
       </div>
 
       {/* navigation under the frame */}
@@ -103,37 +105,6 @@ export function SplitView({
           <Download className="size-4" /> Tải ảnh này
         </button>
       </div>
-    </div>
-  );
-}
-
-function Pane({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <div className="text-xs font-semibold tracking-wide text-fg-muted uppercase">{label}</div>
-      <div className="relative min-h-0 flex-1 rounded-lg bg-muted/60">
-        <div className="absolute inset-2 flex items-center justify-center [container-type:size]">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-/** Picture scaled to the largest size that fits its pane, with the background shown behind cutouts. */
-function Fit({ src, alt, background }: { src: string; alt: string; background?: Background }) {
-  const [ratio, setRatio] = useState<number | null>(null);
-  const fit = ratio ? { aspectRatio: ratio, width: `min(100cqw, ${ratio} * 100cqh)` } : { maxWidth: "100cqw", maxHeight: "100cqh" };
-  return (
-    <div
-      style={{ ...fit, ...(background?.kind === "color" ? { backgroundColor: background.color } : {}) }}
-      className={clsx("overflow-hidden rounded-md shadow-sm ring-1 ring-border", background?.kind === "transparent" && "checkerboard")}
-    >
-      <img
-        src={src}
-        alt={alt}
-        draggable={false}
-        onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
-        className={ratio ? "block size-full" : "block max-h-[100cqh] max-w-full"}
-      />
     </div>
   );
 }

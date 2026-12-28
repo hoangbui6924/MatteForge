@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useDropzone } from "react-dropzone";
-import { CircleAlert, Columns2, FileArchive, FolderDown, FolderOpen, ImagePlus, LayoutGrid, LoaderCircle, Play, Square, Trash2, X } from "lucide-react";
+import { CircleAlert, FileArchive, FolderDown, FolderOpen, ImagePlus, LayoutGrid, LoaderCircle, Play, Square, Trash2, X } from "lucide-react";
 import clsx from "clsx";
 import { getHealth, getMask, removeBackground } from "@/api";
 import { BackgroundPicker } from "@/components/BackgroundPicker";
@@ -9,7 +9,8 @@ import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
 import { FolderButton } from "@/components/FolderButton";
 import { ModelPicker, useModelChoice } from "@/components/ModelPicker";
-import { SplitView, type SplitItem } from "@/components/SplitView";
+import { BatchViewer, type SplitItem } from "@/components/BatchViewer";
+import { COMPARE_MODES, useCompareMode } from "@/components/Compare";
 import { Facts, Group, Workspace } from "@/components/Workspace";
 import { TRANSPARENT, flattenOnColor, type Background } from "@/lib/background";
 import { formatBytes, saveBlob } from "@/lib/download";
@@ -46,6 +47,7 @@ export function BatchPage() {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   // after a run the work area shows one photo before/after; "grid" shows the whole batch
   const [mode, setMode] = useState<"grid" | "split">("grid");
+  const [compare, setCompare] = useCompareMode();
   const [cur, setCur] = useState(0);
   const abort = useRef<AbortController | null>(null);
   const nextId = useRef(1);
@@ -299,17 +301,21 @@ export function BatchPage() {
               {(
                 [
                   ["grid", "Lưới ảnh", LayoutGrid],
-                  ["split", "Trước / sau", Columns2],
+                  ...COMPARE_MODES,
                 ] as const
               ).map(([m, label, Icon]) => (
                 <button
                   key={m}
                   type="button"
-                  disabled={busy && m === "split"}
-                  onClick={() => setMode(m)}
+                  disabled={busy && m !== "grid"}
+                  onClick={() => {
+                    if (m === "grid") return setMode("grid");
+                    setCompare(m);
+                    setMode("split");
+                  }}
                   className={clsx(
                     "inline-flex items-center gap-1 rounded px-2 py-0.5 transition disabled:opacity-50",
-                    (m === "split") === split ? "bg-surface text-primary-strong shadow-sm" : "hover:text-fg",
+                    (m === "grid" ? !split : split && compare === m) ? "bg-surface text-primary-strong shadow-sm" : "hover:text-fg",
                   )}
                 >
                   <Icon className="size-4" /> {label}
@@ -328,7 +334,8 @@ export function BatchPage() {
           </div>
           {split ? (
             <div className="min-h-0 flex-1">
-              <SplitView
+              <BatchViewer
+                mode={compare}
                 items={splitItems}
                 index={Math.min(cur, items.length - 1)}
                 background={bg}

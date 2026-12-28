@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, RotateCcw, ScanLine } from "lucide-react";
 import { getMask, removeBackground, type ImageResult } from "@/api";
 import { BackgroundPicker } from "@/components/BackgroundPicker";
-import { CompareSlider } from "@/components/CompareSlider";
+import { Compare, CompareModePicker, useCompareMode } from "@/components/Compare";
 import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
 import { useModelReady } from "@/components/HealthBadge";
@@ -24,6 +24,7 @@ export function SinglePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const [compare, setCompare] = useCompareMode();
 
   // free object URLs when they are replaced
   useEffect(() => () => void (original && URL.revokeObjectURL(original)), [original]);
@@ -35,8 +36,12 @@ export function SinglePage() {
     abort.current = ctrl;
     if (f !== file) {
       setFile(f);
-      setOriginal(URL.createObjectURL(f));
+      const url = URL.createObjectURL(f);
+      setOriginal(url);
       setSize(null);
+      const probe = new Image();
+      probe.onload = () => setSize([probe.naturalWidth, probe.naturalHeight]);
+      probe.src = url;
     }
     setResult(null);
     setError(null);
@@ -87,6 +92,9 @@ export function SinglePage() {
     <>
       <Group label="Nền">
         <BackgroundPicker value={bg} onChange={setBg} />
+      </Group>
+      <Group label="Cách xem">
+        <CompareModePicker value={compare} onChange={setCompare} />
       </Group>
       <ModelPicker
         value={model}
@@ -157,29 +165,30 @@ export function SinglePage() {
       )}
 
       {file && original && (
-        <div className="absolute inset-3 flex items-center justify-center [container-type:size]">
-          {result ? (
-            <CompareSlider before={original} after={result.url} background={bg} />
-          ) : (
-            // the photo itself, dimmed, while the server works on it
-            <img
-              src={original}
-              alt="Ảnh gốc"
-              onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
-              className="size-full object-contain opacity-40"
-            />
-          )}
-          {/* keep measuring the size when the cutout is shown first */}
-          {result && !size && (
-            <img src={original} alt="" hidden onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
-          )}
-          {busy && (
-            <div className="absolute flex flex-col items-center gap-1 rounded-xl bg-surface/95 px-5 py-3 text-center shadow-md">
+        <div className="absolute inset-0">
+          <Compare
+            mode={compare}
+            original={original}
+            result={result?.url}
+            background={bg}
+            resultLabel="Đã tách nền"
+            placeholder={
+              busy ? (
+                <div className="flex flex-col items-center gap-1">
+                  <Elapsed label={busy} />
+                  {device === "cpu" && <p className="text-xs text-fg-muted">Trên CPU, một ảnh mất khoảng 10–30 giây.</p>}
+                </div>
+              ) : error ? (
+                <span className="text-sm text-danger">Không tách được nền ảnh này.</span>
+              ) : null
+            }
+          />
+          {busy && result && (
+            <div className="absolute top-1/2 left-1/2 -translate-1/2 rounded-xl bg-surface/95 px-5 py-3 shadow-md">
               <Elapsed label={busy} />
-              {device === "cpu" && <p className="text-xs text-fg-muted">Trên CPU, một ảnh mất khoảng 10–30 giây.</p>}
             </div>
           )}
-          {error && <p className="absolute inset-x-0 top-0 rounded-lg bg-danger-soft px-4 py-2 text-sm text-danger">{error}</p>}
+          {error && <p className="absolute inset-x-3 top-3 rounded-lg bg-danger-soft px-4 py-2 text-sm text-danger">{error}</p>}
         </div>
       )}
     </Workspace>
