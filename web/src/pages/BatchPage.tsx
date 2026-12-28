@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useDropzone } from "react-dropzone";
-import { CircleAlert, FileArchive, FolderDown, FolderOpen, ImagePlus, LoaderCircle, Play, Square, Trash2, X } from "lucide-react";
+import { CircleAlert, Columns2, FileArchive, FolderDown, FolderOpen, ImagePlus, LayoutGrid, LoaderCircle, Play, Square, Trash2, X } from "lucide-react";
 import clsx from "clsx";
 import { getHealth, getMask, removeBackground } from "@/api";
 import { BackgroundPicker } from "@/components/BackgroundPicker";
@@ -9,7 +9,7 @@ import { DropZone } from "@/components/DropZone";
 import { Elapsed } from "@/components/Elapsed";
 import { FolderButton } from "@/components/FolderButton";
 import { ModelPicker, useModelChoice } from "@/components/ModelPicker";
-import { Viewer, type ViewerItem } from "@/components/Viewer";
+import { SplitView, type SplitItem } from "@/components/SplitView";
 import { Facts, Group, Workspace } from "@/components/Workspace";
 import { TRANSPARENT, flattenOnColor, type Background } from "@/lib/background";
 import { formatBytes, saveBlob } from "@/lib/download";
@@ -44,7 +44,9 @@ export function BatchPage() {
   const [started, setStarted] = useState(0);
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [view, setView] = useState<number | null>(null);
+  // after a run the work area shows one photo before/after; "grid" shows the whole batch
+  const [mode, setMode] = useState<"grid" | "split">("grid");
+  const [cur, setCur] = useState(0);
   const abort = useRef<AbortController | null>(null);
   const nextId = useRef(1);
 
@@ -94,6 +96,7 @@ export function BatchPage() {
     setBusy(true);
     setStarted(t0);
     setNotice(null);
+    setMode("grid"); // watch the results come in
     setItems((all) => all.map((it) => (it.status === "error" ? { ...it, status: "queued", error: undefined } : it)));
 
     // as many requests at once as the server runs in parallel: results arrive one by one
@@ -117,12 +120,17 @@ export function BatchPage() {
     };
     await Promise.all(Array.from({ length: Math.min(Math.max(1, health?.jobs ?? 2), todo.length) }, worker));
     setBusy(false);
+    if (todo.length > failed) {
+      // show the first photo of this run side by side
+      setCur(Math.max(0, items.findIndex((it) => it.id === todo[0].id)));
+      setMode("split");
+    }
     if (!ctrl.signal.aborted) {
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
       setNotice(
         failed
           ? { ok: false, text: `Xong ${todo.length - failed} ảnh, lỗi ${failed} ảnh (rê chuột lên ảnh lỗi để xem lý do). Bấm Xử lý để thử lại.` }
-          : { ok: true, text: `Xong ${todo.length} ảnh trong ${secs} s. Bấm vào một ảnh để xem so sánh.` },
+          : { ok: true, text: `Xong ${todo.length} ảnh trong ${secs} s. Dùng mũi tên dưới khung để xem các ảnh khác.` },
       );
     }
   }
@@ -167,7 +175,7 @@ export function BatchPage() {
     }
   }
 
-  async function downloadOne(v: ViewerItem) {
+  async function downloadOne(v: SplitItem) {
     const it = done.find((d) => d.id === v.id);
     if (!it?.result) return;
     const blob = output === "cutout" && bg.kind === "color" ? await flattenOnColor(it.result.blob, bg.color) : it.result.blob;
@@ -271,7 +279,8 @@ export function BatchPage() {
     </>
   );
 
-  const viewItems: ViewerItem[] = done.map((it) => ({ id: it.id, path: it.path, original: it.url, result: it.result!.url }));
+  const splitItems: SplitItem[] = items.map((it) => ({ id: it.id, path: it.path, original: it.url, result: it.result?.url, status: it.status, error: it.error }));
+  const split = mode === "split" && !busy;
 
   return (
     <Workspace side={side}>
@@ -286,6 +295,27 @@ export function BatchPage() {
             <span className="mr-auto">
               {items.length} ảnh · {formatBytes(total)}
             </span>
+            <div className="inline-flex rounded-md bg-muted p-0.5">
+              {(
+                [
+                  ["grid", "Lưới ảnh", LayoutGrid],
+                  ["split", "Trước / sau", Columns2],
+                ] as const
+              ).map(([m, label, Icon]) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={busy && m === "split"}
+                  onClick={() => setMode(m)}
+                  className={clsx(
+                    "inline-flex items-center gap-1 rounded px-2 py-0.5 transition disabled:opacity-50",
+                    (m === "split") === split ? "bg-surface text-primary-strong shadow-sm" : "hover:text-fg",
+                  )}
+                >
+                  <Icon className="size-4" /> {label}
+                </button>
+              ))}
+            </div>
             <button type="button" disabled={busy} onClick={dz.open} className={BAR_BTN}>
               <ImagePlus className="size-4" /> Thêm ảnh
             </button>
@@ -296,27 +326,40 @@ export function BatchPage() {
               <Trash2 className="size-4" /> Xóa hết
             </button>
           </div>
-          <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2 overflow-y-auto p-3">
-            {items.map((it) => (
+          {split ? (
+            <div className="min-h-0 flex-1">
+              <SplitView
+                items={splitItems}
+                index={Math.min(cur, items.length - 1)}
+                background={bg}
+                resultLabel={output === "mask" ? "Mặt nạ" : "Đã tách nền"}
+                onIndex={setCur}
+                onDownload={downloadOne}
+              />
+            </div>
+          ) : (
+            <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2 overflow-y-auto p-3">
+            {items.map((it, i) => (
               <Tile
                 key={it.id}
                 item={it}
                 background={bg}
                 busy={busy}
-                onOpen={() => setView(viewItems.findIndex((v) => v.id === it.id))}
+                onOpen={() => {
+                  setCur(i);
+                  setMode("split");
+                }}
                 onRemove={() => remove([it])}
               />
             ))}
           </ul>
+          )}
           {dz.isDragActive && (
             <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary-soft/80 text-lg font-medium text-primary-strong">
               Thả ảnh hoặc thư mục để thêm
             </div>
           )}
         </div>
-      )}
-      {view !== null && view >= 0 && (
-        <Viewer items={viewItems} index={Math.min(view, viewItems.length - 1)} background={bg} onIndex={setView} onClose={() => setView(null)} onDownload={downloadOne} />
       )}
     </Workspace>
   );
@@ -326,19 +369,20 @@ function Tile({ item, background, busy, onOpen, onRemove }: { item: Item; backgr
   const done = item.status === "done" && item.result;
   return (
     <li className="group relative aspect-square overflow-hidden rounded-lg bg-surface ring-1 ring-border" title={item.error ?? item.path}>
-      {done ? (
-        <button
-          type="button"
-          onClick={onOpen}
-          className={clsx("block size-full cursor-zoom-in", background.kind === "transparent" && "checkerboard")}
-          style={background.kind === "color" ? { backgroundColor: background.color } : undefined}
-          aria-label={`Xem ${item.path}`}
-        >
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onOpen}
+        className={clsx("block size-full cursor-zoom-in disabled:cursor-default", done && background.kind === "transparent" && "checkerboard")}
+        style={done && background.kind === "color" ? { backgroundColor: background.color } : undefined}
+        aria-label={`Xem ${item.path}`}
+      >
+        {done ? (
           <img src={item.result!.url} alt={item.path} loading="lazy" decoding="async" className="size-full object-contain" />
-        </button>
-      ) : (
-        <img src={item.url} alt={item.path} loading="lazy" decoding="async" className={clsx("size-full object-cover", item.status !== "error" && "opacity-45")} />
-      )}
+        ) : (
+          <img src={item.url} alt={item.path} loading="lazy" decoding="async" className={clsx("size-full object-cover", item.status !== "error" && "opacity-45")} />
+        )}
+      </button>
       {item.status === "running" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <LoaderCircle className="size-8 animate-spin text-primary" />
